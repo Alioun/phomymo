@@ -4,7 +4,7 @@
  * v116
  */
 
-import { CanvasRenderer } from './canvas.js?v=115';
+import { CanvasRenderer } from './canvas.js?v=116';
 import { BLETransport } from './ble.js?v=105';
 import { USBTransport } from './usb.js?v=102';
 import { print, printDensityTest, isDSeriesPrinter, isP12Printer, isA30Printer, isTapePrinter, isPM241Printer, isTSPLPrinter, isRotatedPrinter, getPrinterWidthBytes, getPrinterDpi, getPrinterAlignment, getPrinterDescription, isDeviceRecognized, getMatchedPattern, loadPrinterDefinitions, getAllPrinterDefinitions, getPrinterDefinition, getCustomPrinterDefinitions, saveCustomPrinterDefinition, deleteCustomPrinterDefinition, isBuiltinPrinter, resetBuiltinPrinter, getAvailableProtocols, getAvailableLabelPresets, getDetectedDefinition } from './printer.js?v=129';
@@ -36,7 +36,7 @@ import {
   collapseToSingleZone,
   hasElementsInHigherZones,
   removeElementsInHigherZones,
-} from './elements.js?v=100';
+} from './elements.js?v=101';
 import {
   HandleType,
   getHandleAtPoint,
@@ -129,7 +129,19 @@ import {
   validateCSVFile,
   validateJSONFile,
   validatePosition,
-} from './utils/validation.js?v=101';
+  validateQRContent,
+} from './utils/validation.js?v=102';
+import {
+  QR_CONTENT_TYPES,
+  getContentType,
+  defaultFields,
+  buildPayload,
+  parsePayload,
+  normalizeQROptions,
+  analyzeQR,
+  hasTemplateTokens,
+  SCANNABILITY_HELP,
+} from './qr.js?v=1';
 
 // DOM helpers
 const $ = (sel) => document.querySelector(sel);
@@ -427,7 +439,15 @@ const _inputHistoryTracking = new WeakMap();
  * @param {Function} getElementValue - Function to get the current element's value for comparison
  */
 function trackInputForHistory(selector, getElementValue) {
-  const el = $(selector);
+  attachHistoryTracking($(selector));
+}
+
+/**
+ * Same as trackInputForHistory, for an element reference (used for inputs
+ * generated at runtime, e.g. the QR content form)
+ * @param {HTMLElement} el
+ */
+function attachHistoryTracking(el) {
   if (!el) return;
 
   el.addEventListener('focus', () => {
@@ -1395,7 +1415,9 @@ function insertFieldIntoInput(type, fieldName) {
       propKey = 'barcodeData';
       break;
     case 'qr':
-      inputEl = $('#prop-qr-data');
+      // Insert into the last focused QR form field (e.g. Wi-Fi password),
+      // falling back to the raw payload box
+      inputEl = getQRFieldInsertTarget();
       propKey = 'qrData';
       break;
   }
@@ -1413,7 +1435,11 @@ function insertFieldIntoInput(type, fieldName) {
 
   // Update the element
   const element = getSelected();
-  if (element) {
+  if (element && type === 'qr') {
+    // Route through the field's own input handler so qrData is rebuilt
+    saveHistory();
+    inputEl.dispatchEvent(new Event('input', { bubbles: true }));
+  } else if (element) {
     modifyElement(element.id, { [propKey]: newValue });
   }
 
@@ -2162,7 +2188,7 @@ function modifyElement(id, changes) {
   state.elements = updateElement(state.elements, id, changes);
 
   // Only clear cache if content or size changed (not just position/rotation)
-  const contentKeys = ['width', 'height', 'text', 'fontSize', 'fontFamily', 'fontWeight', 'fontStyle', 'textDecoration', 'background', 'noWrap', 'clipOverflow', 'autoScale', 'verticalAlign', 'imageData', 'barcodeData', 'barcodeFormat', 'qrData', 'brightness', 'contrast', 'dither', 'showText', 'textFontSize', 'textBold'];
+  const contentKeys = ['width', 'height', 'text', 'fontSize', 'fontFamily', 'fontWeight', 'fontStyle', 'textDecoration', 'background', 'noWrap', 'clipOverflow', 'autoScale', 'verticalAlign', 'imageData', 'barcodeData', 'barcodeFormat', 'qrData', 'qrContent', 'qrOptions', 'brightness', 'contrast', 'dither', 'showText', 'textFontSize', 'textBold'];
   const needsCacheClear = Object.keys(changes).some(key => contentKeys.includes(key));
   if (needsCacheClear) {
     state.renderer.clearCache(id);
@@ -2287,6 +2313,544 @@ function updateToolbarState() {
   }
 }
 
+// =============================================================================
+// QR CODE PANEL (advanced QR: content types, appearance, print info)
+// =============================================================================
+
+// Outline icons (24x24) for the content type picker
+const QR_TYPE_ICONS = {
+  text: 'M4 6h16M4 12h16M4 18h7',
+  url: 'M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1',
+  wifi: 'M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.141 0M1.394 9.393c5.857-5.857 15.355-5.857 21.213 0',
+  contact: 'M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z',
+  email: 'M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z',
+  phone: 'M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z',
+  sms: 'M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z',
+  geo: 'M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0zM15 11a3 3 0 11-6 0 3 3 0 016 0z',
+  event: 'M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z',
+};
+
+const QR_BADGE_CLASSES = {
+  good: 'bg-green-100 text-green-700',
+  fair: 'bg-yellow-100 text-yellow-800',
+  risky: 'bg-orange-100 text-orange-700',
+  bad: 'bg-red-100 text-red-700',
+  error: 'bg-red-100 text-red-700',
+  none: 'bg-gray-200 text-gray-600',
+};
+
+// Panel UI state (not saved with the design)
+const qrPanel = {
+  elementId: null,          // element the content form was built for
+  type: null,               // content type the form was built for
+  rawMode: false,           // power-user mode: hide the form, edit payload directly
+  lastInput: null,          // last focused QR text field (target for {{Field}} insertion)
+  fieldMemory: new Map(),   // elementId -> { [type]: fields }, restores fields when switching back
+};
+
+/**
+ * Structured content for a QR element. qrData is the source of truth: if the
+ * stored qrContent no longer builds the same payload (or is missing, as in
+ * designs saved before advanced QR), the content is re-inferred from qrData.
+ */
+function getQRContent(el) {
+  const data = el.qrData || '';
+  if (el.qrContent && el.qrContent.type) {
+    const content = validateQRContent(el.qrContent).sanitized;
+    if (content && buildPayload(content.type, content.fields) === data) return content;
+  }
+  return parsePayload(data);
+}
+
+/** Short element-list label, e.g. "Wi-Fi: HomeNet" or "QR: https://exa" */
+function getQRSummaryLabel(el) {
+  const { type, fields } = getQRContent(el);
+  const f = fields || {};
+  const main = {
+    wifi: f.ssid,
+    contact: [f.firstName, f.lastName].filter(Boolean).join(' '),
+    email: f.to,
+    phone: f.phone,
+    sms: f.phone,
+    geo: f.lat && f.lng ? `${f.lat},${f.lng}` : '',
+    event: f.title,
+  }[type];
+  if (main) return `${getContentType(type).label}: ${main.substring(0, 15)}`;
+  return `QR: ${el.qrData.substring(0, 15)}`;
+}
+
+function rememberQRFields(elementId, content) {
+  const memory = qrPanel.fieldMemory.get(elementId) || {};
+  memory[content.type] = { ...content.fields };
+  qrPanel.fieldMemory.set(elementId, memory);
+}
+
+/**
+ * Content to use when the user switches a QR element to another type.
+ * Restores fields typed earlier for that type; switching to Text keeps the
+ * current payload so nothing is lost.
+ */
+function contentForQRTypeSwitch(el, type) {
+  const current = getQRContent(el);
+  rememberQRFields(el.id, current);
+  const remembered = qrPanel.fieldMemory.get(el.id)?.[type];
+  if (remembered) return { type, fields: { ...remembered } };
+  const fields = defaultFields(type);
+  if (type === 'text') fields.text = el.qrData || '';
+  if (type === 'url' && current.type === 'text' && /^\S+\.\S+$/.test(current.fields.text || '')) {
+    fields.url = current.fields.text;
+  }
+  return { type, fields };
+}
+
+/** Printer DPI for the info strip (203 unless a 300 DPI model is selected) */
+function getQRPrinterDpi() {
+  try {
+    return getPrinterDpi(state.transport?.getDeviceName?.() || '', state.printSettings.printerModel) || 203;
+  } catch {
+    return 203;
+  }
+}
+
+/** Payload used for size info: substitutes the first CSV row and [[expressions]] */
+function getQRInfoPayload(el) {
+  let data = el.qrData || '';
+  let note = null;
+  if (hasTemplateTokens(data)) {
+    let preview = { ...el };
+    if (state.templateData.length > 0) {
+      preview = substituteFields([preview], state.templateData[0])[0];
+      note = 'Sizes use the first data row; other rows may need a bigger code.';
+    } else {
+      note = 'Contains {{fields}}/[[expressions]]: sizes use the placeholder text, real data may be longer.';
+    }
+    preview = evaluateExpressions([preview])[0];
+    data = preview.qrData || '';
+  }
+  return { data, note };
+}
+
+/**
+ * Analyze a QR element for display (version, module size, scannability)
+ */
+function getQRInfo(el) {
+  const { data, note } = getQRInfoPayload(el);
+  const info = analyzeQR(data, el.qrOptions, {
+    available: Math.min(el.width, el.height),
+    pxPerMm: 8,
+    dpi: getQRPrinterDpi(),
+  });
+  if (note) info.hints = [note, ...(info.hints || [])];
+  return info;
+}
+
+function formatQRInfoSummary(info) {
+  const dots = Number.isInteger(info.moduleDots) ? `${info.moduleDots}` : info.moduleDots.toFixed(1);
+  return `v${info.version} · ${info.size}×${info.size} · ${info.moduleMm.toFixed(2)} mm (${dots} dot${info.moduleDots === 1 ? '' : 's'})`;
+}
+
+function formatQRInfoDetail(info) {
+  const eccLabel = `${info.ecc}${info.eccAuto ? ' (auto for logo)' : ''}`;
+  return `${info.payloadBytes} B · ${info.fillPct}% of v${info.version} capacity · ECC ${eccLabel} · ${info.codeMm.toFixed(1)} mm wide`;
+}
+
+/**
+ * Fill the type picker and version select (once, at startup)
+ */
+function initQRPanel() {
+  const picker = $('#qr-type-picker');
+  if (picker) {
+    picker.innerHTML = QR_CONTENT_TYPES.map(t => `
+      <button type="button" role="radio" aria-checked="false" data-qr-type="${t.id}" title="${t.label}"
+        class="qr-type-btn flex items-center gap-1 px-1.5 py-1 text-[11px] text-gray-600 border border-gray-200 rounded hover:bg-gray-50 min-w-0">
+        <svg class="w-3 h-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="${QR_TYPE_ICONS[t.id] || QR_TYPE_ICONS.text}"/></svg>
+        <span class="truncate">${t.label}</span>
+      </button>`).join('');
+  }
+  const versionSelect = $('#qr-min-version');
+  if (versionSelect && versionSelect.options.length <= 1) {
+    for (let v = 1; v <= 40; v++) {
+      const opt = document.createElement('option');
+      opt.value = String(v);
+      opt.textContent = `≥ ${v} (${v * 4 + 17}²)`;
+      versionSelect.appendChild(opt);
+    }
+  }
+}
+
+/**
+ * Build the type-specific form for the desktop panel
+ */
+function buildQRForm(content) {
+  const form = $('#qr-content-form');
+  if (!form) return;
+  if (qrPanel.lastInput && form.contains(qrPanel.lastInput)) qrPanel.lastInput = null;
+
+  const typeDef = getContentType(content.type);
+  // Plain text has no form: the payload box below is the text field
+  if (typeDef.id === 'text') {
+    form.innerHTML = '';
+    return;
+  }
+
+  const inputClass = 'w-full px-2 py-1 text-sm border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-400';
+  const labelClass = 'text-[10px] text-gray-400 uppercase tracking-wide';
+  const fieldHtml = (def) => {
+    const id = `qr-field-${def.key}`;
+    const placeholder = def.placeholder ? ` placeholder="${escapeHtml(def.placeholder)}"` : '';
+    switch (def.kind) {
+      case 'checkbox':
+        return `<label class="flex items-center gap-1.5 cursor-pointer text-[11px] text-gray-600">
+          <input type="checkbox" id="${id}" data-qr-field="${def.key}" class="w-3 h-3 rounded border-gray-300">${escapeHtml(def.label)}</label>`;
+      case 'select':
+        return `<div><label for="${id}" class="${labelClass}">${escapeHtml(def.label)}</label>
+          <select id="${id}" data-qr-field="${def.key}" class="w-full px-1.5 py-1 text-xs border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-400">
+          ${def.options.map(([v, l]) => `<option value="${escapeHtml(v)}">${escapeHtml(l)}</option>`).join('')}</select></div>`;
+      case 'textarea':
+        return `<div><label for="${id}" class="${labelClass}">${escapeHtml(def.label)}</label>
+          <textarea id="${id}" data-qr-field="${def.key}" rows="2" class="${inputClass} resize-y"${placeholder}></textarea></div>`;
+      default: {
+        const inputType = def.kind === 'email' ? 'email' : def.kind === 'tel' ? 'tel' : 'text';
+        return `<div class="min-w-0"><label for="${id}" class="${labelClass}">${escapeHtml(def.label)}</label>
+          <input type="${inputType}" id="${id}" data-qr-field="${def.key}" class="${inputClass}" autocomplete="off" spellcheck="false"${placeholder}></div>`;
+      }
+    }
+  };
+
+  // Pair consecutive `half` fields into two-column rows
+  let html = '';
+  const defs = typeDef.fields;
+  for (let i = 0; i < defs.length; i++) {
+    if (defs[i].half && defs[i + 1]?.half) {
+      html += `<div class="grid grid-cols-2 gap-2">${fieldHtml(defs[i])}${fieldHtml(defs[i + 1])}</div>`;
+      i++;
+    } else {
+      html += fieldHtml(defs[i]);
+    }
+  }
+  form.innerHTML = html;
+
+  // Undo support for typed fields (snapshot on focus, commit on blur)
+  form.querySelectorAll('input:not([type="checkbox"]), textarea').forEach(attachHistoryTracking);
+}
+
+/** Copy field values into the form, skipping the field being edited */
+function syncQRFormValues(content) {
+  const form = $('#qr-content-form');
+  if (!form) return;
+  form.querySelectorAll('[data-qr-field]').forEach(input => {
+    const value = content.fields[input.dataset.qrField];
+    if (input.type === 'checkbox') {
+      input.checked = !!value;
+    } else if (document.activeElement !== input) {
+      input.value = value ?? '';
+    }
+  });
+}
+
+/**
+ * Refresh the whole QR panel from an element (called by updatePropertiesPanel)
+ */
+function updateQRPanel(element) {
+  const dataInput = $('#prop-qr-data');
+  const editingRaw = document.activeElement === dataInput;
+  const content = getQRContent(element);
+
+  // Don't swap the form while the raw payload is being typed (layout would
+  // jump under the cursor); it is refreshed on blur.
+  if (!editingRaw) {
+    if (qrPanel.elementId !== element.id || qrPanel.type !== content.type) {
+      buildQRForm(content);
+      qrPanel.elementId = element.id;
+      qrPanel.type = content.type;
+    }
+    syncQRFormValues(content);
+    $$('.qr-type-btn').forEach(btn => {
+      const active = btn.dataset.qrType === content.type;
+      btn.setAttribute('aria-checked', String(active));
+      btn.classList.toggle('bg-blue-50', active);
+      btn.classList.toggle('border-blue-400', active);
+      btn.classList.toggle('text-blue-700', active);
+      btn.classList.toggle('text-gray-600', !active);
+    });
+  }
+
+  if (!editingRaw) dataInput.value = element.qrData || '';
+  const isText = content.type === 'text';
+  $('#qr-data-label').textContent = isText ? 'Text' : 'Payload';
+  dataInput.rows = qrPanel.rawMode ? 5 : (isText ? 3 : 2);
+  $('#qr-type-picker').classList.toggle('hidden', qrPanel.rawMode);
+  $('#qr-content-form').classList.toggle('hidden', qrPanel.rawMode || isText);
+  const rawBtn = $('#qr-raw-toggle');
+  rawBtn.setAttribute('aria-pressed', String(qrPanel.rawMode));
+  rawBtn.classList.toggle('bg-gray-200', qrPanel.rawMode);
+  rawBtn.textContent = qrPanel.rawMode ? 'Form' : 'Raw';
+  rawBtn.title = qrPanel.rawMode
+    ? 'Back to the form for the selected content type'
+    : 'Raw mode: hide the form and edit the encoded payload directly';
+
+  // Appearance controls (legacy elements show their legacy settings)
+  const opts = normalizeQROptions(element.qrOptions);
+  const eccForcedByLogo = !!opts.logo && opts.logoAutoEcc && opts.ecc !== 'H';
+  $$('.qr-ecc-btn').forEach(btn => {
+    const active = btn.dataset.ecc === opts.ecc;
+    btn.setAttribute('aria-checked', String(active));
+    btn.classList.toggle('bg-gray-200', active);
+    btn.classList.toggle('font-semibold', active);
+    // While a logo forces H, outline H as the level actually used
+    const forced = eccForcedByLogo && btn.dataset.ecc === 'H';
+    btn.classList.toggle('ring-1', forced);
+    btn.classList.toggle('ring-inset', forced);
+    btn.classList.toggle('ring-blue-400', forced);
+    btn.classList.toggle('text-blue-700', forced);
+  });
+  $('#qr-module-style').value = opts.moduleStyle;
+  $('#qr-eye-style').value = opts.eyeStyle;
+  if (document.activeElement !== $('#qr-quiet-zone')) $('#qr-quiet-zone').value = opts.quietZone;
+  $('#qr-min-version').value = String(opts.minVersion);
+  $('#qr-mask').value = String(opts.mask);
+  $('#qr-snap').checked = opts.snap;
+  $('#qr-invert').checked = opts.invert;
+  const logoType = opts.logo ? opts.logo.type : 'none';
+  $$('.qr-logo-btn').forEach(btn => {
+    const active = btn.dataset.logo === logoType;
+    btn.setAttribute('aria-checked', String(active));
+    btn.classList.toggle('bg-gray-200', active);
+    btn.classList.toggle('font-semibold', active);
+  });
+  $('#qr-logo-options').classList.toggle('hidden', !opts.logo);
+  $('#qr-logo-text').classList.toggle('hidden', logoType !== 'text');
+  if (logoType === 'text' && document.activeElement !== $('#qr-logo-text')) {
+    $('#qr-logo-text').value = opts.logo.text;
+  }
+  $('#qr-logo-size').value = opts.logoSize;
+  $('#qr-logo-size-value').textContent = `${opts.logoSize}%`;
+  $('#qr-logo-auto-ecc').checked = opts.logoAutoEcc;
+
+  updateQRInfoStrip(element);
+}
+
+function updateQRInfoStrip(element) {
+  const info = getQRInfo(element);
+  const summary = $('#qr-info-summary');
+  const badge = $('#qr-info-badge');
+  const detail = $('#qr-info-detail');
+  const hints = $('#qr-info-hints');
+
+  const setBadge = (level, label, title) => {
+    badge.className = `flex-shrink-0 px-1.5 py-0.5 rounded text-[10px] font-semibold cursor-help ${QR_BADGE_CLASSES[level]}`;
+    badge.textContent = label;
+    badge.title = title;
+    badge.setAttribute('aria-label', `Scannability: ${label}. ${title}`);
+  };
+
+  if (!info.ok) {
+    summary.textContent = info.error || 'Cannot encode';
+    summary.classList.add('text-red-600');
+    setBadge(info.error === 'Nothing to encode' ? 'none' : 'error', info.error === 'Nothing to encode' ? 'Empty' : 'Error', info.error || '');
+    detail.textContent = info.payloadBytes ? `${info.payloadBytes} B · ECC ${info.ecc} holds at most ~${info.maxBytes} B` : '';
+    hints.innerHTML = '';
+    return;
+  }
+
+  summary.classList.remove('text-red-600');
+  summary.textContent = formatQRInfoSummary(info);
+  summary.title = summary.textContent;
+  setBadge(info.rating.level, info.rating.label, `${info.rating.detail}\n\n${SCANNABILITY_HELP}`);
+  detail.textContent = formatQRInfoDetail(info);
+  hints.innerHTML = info.hints.slice(0, 4).map(h => `<li>${escapeHtml(h)}</li>`).join('');
+}
+
+/** Target input for {{Field}} insertion in the QR panel */
+function getQRFieldInsertTarget() {
+  const last = qrPanel.lastInput;
+  if (last && last.isConnected && !last.closest('.hidden') && last.type !== 'checkbox') return last;
+  return $('#prop-qr-data');
+}
+
+/** Apply new structured content to the selected QR element */
+function applyQRContent(element, content) {
+  const qrData = buildPayload(content.type, content.fields);
+  rememberQRFields(element.id, content);
+  const result = validateQRData(qrData);
+  if (!result.valid && qrData.length > 0) setStatus(result.error);
+  modifyElement(element.id, { qrContent: content, qrData });
+}
+
+/** Merge option changes into the selected QR element's qrOptions */
+function applyQROptions(changes, { history = true } = {}) {
+  const element = getSelected();
+  if (!element || element.type !== 'qr') return;
+  if (history) saveHistory();
+  const opts = normalizeQROptions({ ...normalizeQROptions(element.qrOptions), ...changes });
+  modifyElement(element.id, { qrOptions: opts });
+}
+
+/**
+ * Read a logo image file, downscale it (keeps saved designs small) and
+ * return a PNG data URL
+ */
+function readQRLogoFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read image'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Unsupported image'));
+      img.onload = () => {
+        const max = 256;
+        const scale = Math.min(1, max / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+        const w = Math.max(1, Math.round((img.naturalWidth || max) * scale));
+        const h = Math.max(1, Math.round((img.naturalHeight || max) * scale));
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(c.toDataURL('image/png'));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+/**
+ * Wire up the desktop QR panel (called once from init)
+ */
+function setupQRPanelHandlers() {
+  initQRPanel();
+
+  // Content type picker
+  $('#qr-type-picker').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-qr-type]');
+    const element = getSelected();
+    if (!btn || !element || element.type !== 'qr') return;
+    if (getQRContent(element).type === btn.dataset.qrType) return;
+    saveHistory();
+    applyQRContent(element, contentForQRTypeSwitch(element, btn.dataset.qrType));
+    // Focus the first field of the new form
+    $('#qr-content-form [data-qr-field]:not([type="checkbox"])')?.focus();
+  });
+
+  // Type-specific fields: typed values update live (history via focus/blur)
+  const form = $('#qr-content-form');
+  const onFieldChange = (e, isDiscrete) => {
+    const input = e.target.closest('[data-qr-field]');
+    const element = getSelected();
+    if (!input || !element || element.type !== 'qr') return;
+    const current = getQRContent(element);
+    const key = input.dataset.qrField;
+    const fields = { ...current.fields, [key]: input.type === 'checkbox' ? input.checked : input.value };
+    // All-day events only carry dates
+    if (current.type === 'event' && key === 'allDay' && input.checked) {
+      for (const k of ['start', 'end']) {
+        const m = String(fields[k] || '').match(/^(\d{4}-\d{2}-\d{2})[T ]/);
+        if (m) fields[k] = m[1];
+      }
+    }
+    if (isDiscrete) saveHistory();
+    applyQRContent(element, { type: current.type, fields });
+  };
+  form.addEventListener('input', (e) => {
+    if (e.target.matches('select, input[type="checkbox"]')) return;
+    onFieldChange(e, false);
+  });
+  form.addEventListener('change', (e) => {
+    if (e.target.matches('select, input[type="checkbox"]')) onFieldChange(e, true);
+  });
+
+  // Remember the last focused text field for {{Field}} insertion
+  $('#props-qr').addEventListener('focusin', (e) => {
+    const t = e.target;
+    if (t.id === 'prop-qr-data' || (t.matches('[data-qr-field]') && t.type !== 'checkbox' && t.tagName !== 'SELECT')) {
+      qrPanel.lastInput = t;
+    }
+  });
+
+  // Raw mode toggle
+  $('#qr-raw-toggle').addEventListener('click', () => {
+    qrPanel.rawMode = !qrPanel.rawMode;
+    const element = getSelected();
+    if (element && element.type === 'qr') updateQRPanel(element);
+    if (qrPanel.rawMode) $('#prop-qr-data').focus();
+  });
+
+  // Raw payload: re-infer the structured content after editing
+  $('#prop-qr-data').addEventListener('blur', () => {
+    const element = getSelected();
+    if (element && element.type === 'qr') updateQRPanel(element);
+  });
+
+  // Appearance
+  $('#qr-ecc').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-ecc]');
+    if (btn) applyQROptions({ ecc: btn.dataset.ecc });
+  });
+  $('#qr-module-style').addEventListener('change', (e) => applyQROptions({ moduleStyle: e.target.value }));
+  $('#qr-eye-style').addEventListener('change', (e) => applyQROptions({ eyeStyle: e.target.value }));
+  $('#qr-min-version').addEventListener('change', (e) => applyQROptions({ minVersion: parseInt(e.target.value, 10) }));
+  $('#qr-mask').addEventListener('change', (e) => applyQROptions({ mask: parseInt(e.target.value, 10) }));
+  $('#qr-snap').addEventListener('change', (e) => applyQROptions({ snap: e.target.checked }));
+  $('#qr-invert').addEventListener('change', (e) => applyQROptions({ invert: e.target.checked }));
+  $('#qr-logo-auto-ecc').addEventListener('change', (e) => applyQROptions({ logoAutoEcc: e.target.checked }));
+
+  trackInputForHistory('#qr-quiet-zone');
+  $('#qr-quiet-zone').addEventListener('input', (e) => {
+    if (e.target.value === '') return;
+    applyQROptions({ quietZone: parseInt(e.target.value, 10) }, { history: false });
+  });
+
+  trackInputForHistory('#qr-logo-size');
+  $('#qr-logo-size').addEventListener('input', (e) => {
+    $('#qr-logo-size-value').textContent = `${e.target.value}%`;
+    applyQROptions({ logoSize: parseInt(e.target.value, 10) }, { history: false });
+  });
+
+  trackInputForHistory('#qr-logo-text');
+  $('#qr-logo-text').addEventListener('input', (e) => {
+    if (!e.target.value.trim()) return; // keep the last badge until text is typed
+    applyQROptions({ logo: { type: 'text', text: e.target.value } }, { history: false });
+  });
+
+  $$('.qr-logo-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const element = getSelected();
+      if (!element || element.type !== 'qr') return;
+      const current = normalizeQROptions(element.qrOptions).logo;
+      if (btn.dataset.logo === 'none') {
+        if (current) applyQROptions({ logo: null });
+      } else if (btn.dataset.logo === 'text') {
+        if (current?.type !== 'text') applyQROptions({ logo: { type: 'text', text: 'QR' } });
+        $('#qr-logo-text').focus();
+        $('#qr-logo-text').select();
+      } else {
+        $('#qr-logo-file').click();
+      }
+    });
+  });
+
+  $('#qr-logo-file').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const check = validateImageFile(file, 5);
+    if (!check.valid || file.type === 'application/pdf') {
+      setStatus(check.error || 'Use an image file for the logo');
+      return;
+    }
+    try {
+      const data = await readQRLogoFile(file);
+      applyQROptions({ logo: { type: 'image', data } });
+      setStatus(normalizeQROptions(getSelected()?.qrOptions).logoAutoEcc ? 'QR logo added (ECC raised to H)' : 'QR logo added');
+    } catch (err) {
+      setStatus(err.message);
+    }
+  });
+}
+
 /**
  * Update properties panel for selected element
  */
@@ -2396,7 +2960,7 @@ function updatePropertiesPanel() {
 
     case 'qr':
       $('#props-qr').classList.remove('hidden');
-      $('#prop-qr-data').value = element.qrData || '';
+      updateQRPanel(element);
       break;
 
     case 'shape':
@@ -5282,7 +5846,7 @@ function getElementLabel(el) {
     case 'barcode':
       return el.barcodeData ? `Barcode: ${el.barcodeData.substring(0, 10)}` : 'Barcode';
     case 'qr':
-      return el.qrData ? `QR: ${el.qrData.substring(0, 15)}` : 'QR Code';
+      return el.qrData ? getQRSummaryLabel(el) : 'QR Code';
     case 'shape':
       const shapeNames = { rectangle: 'Rectangle', ellipse: 'Ellipse', triangle: 'Triangle', line: 'Line' };
       return shapeNames[el.shapeType] || 'Shape';
@@ -6359,10 +6923,42 @@ function populateMobileProps() {
       </div>
     `;
   } else if (selected.type === 'qr') {
+    const qrContent = getQRContent(selected);
+    const qrTypeDef = getContentType(qrContent.type);
+    const qrOpts = normalizeQROptions(selected.qrOptions);
+    // Main fields only (plus selects/checkboxes that change the payload format);
+    // values are filled in by wireUpMobilePropHandlers to avoid HTML escaping issues
+    const qrFieldsHtml = qrContent.type === 'text' ? '' : qrTypeDef.fields
+      .filter(def => def.main || def.kind === 'select' || def.kind === 'checkbox')
+      .map(def => {
+        if (def.kind === 'checkbox') {
+          return `<div class="prop-group"><label class="flex items-center gap-2 py-1">
+            <input type="checkbox" class="w-5 h-5" data-mobile-qr-field="${def.key}">
+            <span class="text-sm">${escapeHtml(def.label)}</span></label></div>`;
+        }
+        if (def.kind === 'select') {
+          return `<div class="prop-group"><div class="prop-label">${escapeHtml(def.label)}</div>
+            <select class="prop-input" data-mobile-qr-field="${def.key}">
+              ${def.options.map(([v, l]) => `<option value="${escapeHtml(v)}">${escapeHtml(l)}</option>`).join('')}
+            </select></div>`;
+        }
+        const inputType = def.kind === 'email' ? 'email' : def.kind === 'tel' ? 'tel' : 'text';
+        const tag = def.kind === 'textarea'
+          ? `<textarea class="prop-input" rows="2" data-mobile-qr-field="${def.key}"></textarea>`
+          : `<input type="${inputType}" class="prop-input" autocomplete="off" data-mobile-qr-field="${def.key}"${def.placeholder ? ` placeholder="${escapeHtml(def.placeholder)}"` : ''}>`;
+        return `<div class="prop-group"><div class="prop-label">${escapeHtml(def.label)}</div>${tag}</div>`;
+      }).join('');
     html += `
       <div class="prop-group">
+        <div class="prop-label">Content Type</div>
+        <select id="mobile-qr-type" class="prop-input">
+          ${QR_CONTENT_TYPES.map(t => `<option value="${t.id}" ${t.id === qrContent.type ? 'selected' : ''}>${escapeHtml(t.label)}</option>`).join('')}
+        </select>
+      </div>
+      ${qrFieldsHtml}
+      <div class="prop-group">
         <div class="flex items-center justify-between mb-1">
-          <div class="prop-label mb-0">QR Content</div>
+          <div class="prop-label mb-0">${qrContent.type === 'text' ? 'QR Content' : 'Payload'}</div>
           <div class="relative">
             <button class="mobile-field-btn text-xs text-purple-600 font-medium flex items-center gap-0.5 px-2 py-1 rounded hover:bg-purple-50 active:bg-purple-100">
               <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
@@ -6371,7 +6967,26 @@ function populateMobileProps() {
             ${fieldDropdownHtml('mobile-prop-value')}
           </div>
         </div>
-        <textarea id="mobile-prop-value" class="prop-input" rows="3">${escapeHtml(selected.value || selected.qrData || '')}</textarea>
+        <textarea id="mobile-prop-value" class="prop-input font-mono text-sm" rows="3" spellcheck="false">${escapeHtml(selected.qrData || '')}</textarea>
+      </div>
+      <div class="prop-group">
+        <div class="prop-row">
+          <div class="flex-1">
+            <label class="text-xs text-gray-500">Error correction</label>
+            <select id="mobile-qr-ecc" class="prop-input">
+              ${[['L', 'L (7%)'], ['M', 'M (15%)'], ['Q', 'Q (25%)'], ['H', 'H (30%)']].map(([v, l]) => `<option value="${v}" ${qrOpts.ecc === v ? 'selected' : ''}>${l}</option>`).join('')}
+            </select>
+          </div>
+          <div class="flex-1">
+            <label class="text-xs text-gray-500">Module style</label>
+            <select id="mobile-qr-style" class="prop-input">
+              ${[['square', 'Square'], ['dots', 'Dots'], ['rounded', 'Rounded'], ['vbars', 'Vertical bars'], ['hbars', 'Horizontal bars']].map(([v, l]) => `<option value="${v}" ${qrOpts.moduleStyle === v ? 'selected' : ''}>${l}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+      </div>
+      <div class="prop-group">
+        <div id="mobile-qr-info" class="rounded border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600" aria-live="polite"></div>
       </div>
     `;
   } else if (selected.type === 'shape') {
@@ -6505,6 +7120,94 @@ function populateMobileProps() {
 }
 
 /**
+ * Mobile QR info line (version, module size, scannability)
+ */
+function updateMobileQRInfo(element) {
+  const box = $('#mobile-qr-info');
+  if (!box) return;
+  const info = getQRInfo(element);
+  if (!info.ok) {
+    box.innerHTML = `<span class="text-red-600">${escapeHtml(info.error || 'Cannot encode')}</span>`;
+    return;
+  }
+  box.innerHTML = `
+    <div class="flex items-center justify-between gap-2">
+      <span class="truncate">${escapeHtml(formatQRInfoSummary(info))}</span>
+      <span class="flex-shrink-0 px-1.5 py-0.5 rounded font-semibold ${QR_BADGE_CLASSES[info.rating.level]}">${escapeHtml(info.rating.label)}</span>
+    </div>
+    <div class="text-gray-500 mt-1">${escapeHtml(info.rating.detail)}</div>`;
+}
+
+/**
+ * Mobile QR handlers: content type, main fields, ECC and module style
+ */
+function wireUpMobileQRHandlers(element) {
+  const content = getQRContent(element);
+
+  // Fill field values (set here rather than in HTML to avoid escaping issues)
+  $$('[data-mobile-qr-field]').forEach(input => {
+    const value = content.fields[input.dataset.mobileQrField];
+    if (input.type === 'checkbox') input.checked = !!value;
+    else input.value = value ?? '';
+  });
+
+  const commit = (newContent) => {
+    element.qrContent = newContent;
+    element.qrData = buildPayload(newContent.type, newContent.fields);
+    element.value = element.qrData;
+    rememberQRFields(element.id, newContent);
+    const payloadBox = $('#mobile-prop-value');
+    if (payloadBox) payloadBox.value = element.qrData;
+    state.renderer.clearCache(element.id);
+    autoCloneIfEnabled();
+    render();
+    detectTemplateFields();
+    updateMobileQRInfo(element);
+  };
+
+  $('#mobile-qr-type')?.addEventListener('change', (e) => {
+    saveHistory();
+    commit(contentForQRTypeSwitch(element, e.target.value));
+    updatePropertiesPanel();
+    populateMobileProps(); // new field set
+  });
+
+  $$('[data-mobile-qr-field]').forEach(input => {
+    const key = input.dataset.mobileQrField;
+    const isDiscrete = input.type === 'checkbox' || input.tagName === 'SELECT';
+    if (isDiscrete) {
+      input.addEventListener('change', () => {
+        saveHistory();
+        const current = getQRContent(element);
+        commit({ type: current.type, fields: { ...current.fields, [key]: input.type === 'checkbox' ? input.checked : input.value } });
+        updatePropertiesPanel();
+      });
+    } else {
+      attachHistoryTracking(input);
+      input.addEventListener('input', () => {
+        const current = getQRContent(element);
+        commit({ type: current.type, fields: { ...current.fields, [key]: input.value } });
+      });
+      input.addEventListener('blur', () => updatePropertiesPanel());
+    }
+  });
+
+  const setOption = (changes) => {
+    saveHistory();
+    element.qrOptions = normalizeQROptions({ ...normalizeQROptions(element.qrOptions), ...changes });
+    state.renderer.clearCache(element.id);
+    autoCloneIfEnabled();
+    render();
+    updatePropertiesPanel();
+    updateMobileQRInfo(element);
+  };
+  $('#mobile-qr-ecc')?.addEventListener('change', (e) => setOption({ ecc: e.target.value }));
+  $('#mobile-qr-style')?.addEventListener('change', (e) => setOption({ moduleStyle: e.target.value }));
+
+  updateMobileQRInfo(element);
+}
+
+/**
  * Wire up event handlers for mobile properties
  */
 function wireUpMobilePropHandlers(element) {
@@ -6613,13 +7316,26 @@ function wireUpMobilePropHandlers(element) {
   if (valueInput) {
     // Update both value and legacy property names
     valueInput.addEventListener('input', (e) => {
+      if (element.type === 'qr') {
+        // Set before the live render so the canvas shows the new payload
+        element.qrData = e.target.value;
+        element.qrContent = parsePayload(e.target.value);
+      }
       updatePropLive('value', e.target.value);
       if (element.type === 'barcode') element.barcodeData = e.target.value;
-      if (element.type === 'qr') element.qrData = e.target.value;
+      if (element.type === 'qr') updateMobileQRInfo(element);
       detectTemplateFields(); // Detect {{fields}} as user types
     });
     valueInput.addEventListener('blur', saveOnBlur('value'));
+    if (element.type === 'qr') {
+      // Payload may now match a different content type: rebuild the form
+      valueInput.addEventListener('change', () => {
+        if (getQRContent(element).type !== $('#mobile-qr-type')?.value) populateMobileProps();
+      });
+    }
   }
+
+  if (element.type === 'qr') wireUpMobileQRHandlers(element);
   $('#mobile-prop-format')?.addEventListener('change', (e) => {
     updateProp('format', e.target.value);
     element.barcodeFormat = e.target.value; // Also update legacy property
@@ -8003,8 +8719,11 @@ function init() {
     } else {
       e.target.classList.remove('border-red-300');
     }
-    modifyElement(id, { qrData: e.target.value });
+    // Raw payload edit: keep the structured content in sync (falls back to
+    // plain text when the payload doesn't match a known format exactly)
+    modifyElement(id, { qrData: e.target.value, qrContent: parsePayload(e.target.value) });
   });
+  setupQRPanelHandlers();
 
 
   // Canvas pointer events (for mouse and non-iOS touch)
