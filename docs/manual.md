@@ -113,6 +113,10 @@ Enter the data to encode. The QR code auto-sizes based on content length.
 
 ![QR modified](screenshots/03-element-properties/06-qr-properties-modified.png)
 
+### Advanced QR codes
+
+Pick a content type (Text, URL, Wi-Fi, Contact, Email, Phone, SMS, Place, Event) and fill in the form; the encoded payload is shown below it and can be edited directly (**Raw** hides the form). For contacts, MeCard makes a much smaller code than vCard, which matters on narrow labels. Under **Appearance** you can set error correction, module and eye styles, the quiet zone, invert, and a center logo (adding one raises error correction to H). Keep **Snap to printer dots** on: every module then prints as a whole number of dots. The info strip shows the version, the module size in mm and dots, and a rating: under 2 dots per module won't scan, 2 is risky, 3 is usually fine, and 4 or more is reliable. `{{Field}}` and `[[expression]]` placeholders work in every form field.
+
 ### Shape Properties
 
 Choose the shape type, fill style (solid, dithered grayscale, or none), stroke color, stroke width, and corner radius (rectangles only).
