@@ -42,9 +42,11 @@ The bridge only listens on `127.0.0.1`. It only accepts pages from `localhost`, 
 
 ## Features
 
+**Interface** - A redesigned desktop layout: an insert rail on the left, a properties inspector on the right, and a toolbar with history, arrange and align tools. Light, dark and system themes (toggle in the header). Escape closes dialogs, and the keyboard button lists every shortcut.
+
 **Design Elements** - Text (multiple fonts including local system fonts, sizes, styles, alignment, background colors), images with scale/aspect lock, barcodes (Code128, EAN-13, UPC-A, Code39), QR codes, and shapes (rectangle, ellipse, triangle, line) with solid, dithered grayscale, and stroke fills.
 
-**Editing** - Drag to move, corner/edge resize handles, rotation. Multi-select (Shift+click), grouping (Ctrl/Cmd+G), undo/redo, keyboard nudge, layer ordering, clipboard image paste (Ctrl/Cmd+V).
+**Editing** - Drag to move, corner/edge resize handles, rotation. Multi-select (Shift+click), grouping (Ctrl/Cmd+G), undo/redo, keyboard nudge, layer ordering, clipboard image paste (Ctrl/Cmd+V). Align tools line elements up to the label edges or center, or to each other when several are selected.
 
 **Label Sizes** - Preset sizes for each printer type, round labels, custom dimensions. Auto-switches based on connected printer. Multi-label rolls with clone or individual zone modes.
 
@@ -166,6 +168,10 @@ phomymo/
 ├── src/
 │   └── web/
 │       ├── index.html     # Main UI
+│       ├── ui.js          # Theme toggle, menu state, Escape handling
+│       ├── theme.css      # App shell and component styles
+│       ├── palette.css    # Light/dark color tokens
+│       ├── tailwind.config.js # Maps Tailwind colors to the tokens
 │       ├── app.js         # Application logic
 │       ├── canvas.js      # Canvas rendering & dithering
 │       ├── elements.js    # Element management
