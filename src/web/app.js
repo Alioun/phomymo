@@ -5,7 +5,7 @@
  */
 
 import { CanvasRenderer } from './canvas.js?v=116';
-import { BLETransport } from './ble.js?v=105';
+import { BLETransport, detectBluetoothBridge, hasNativeBluetooth } from './ble.js?v=106';
 import { USBTransport } from './usb.js?v=102';
 import { print, printDensityTest, isDSeriesPrinter, isP12Printer, isA30Printer, isTapePrinter, isPM241Printer, isTSPLPrinter, isRotatedPrinter, getPrinterWidthBytes, getPrinterDpi, getPrinterAlignment, getPrinterDescription, isDeviceRecognized, getMatchedPattern, loadPrinterDefinitions, getAllPrinterDefinitions, getPrinterDefinition, getCustomPrinterDefinitions, saveCustomPrinterDefinition, deleteCustomPrinterDefinition, isBuiltinPrinter, resetBuiltinPrinter, getAvailableProtocols, getAvailableLabelPresets, getDetectedDefinition } from './printer.js?v=129';
 import {
@@ -4659,6 +4659,18 @@ function initPrinterModelPrompt() {
  * @param {MouseEvent} event - Click event (shift+click shows all devices)
  */
 async function handleConnect(event) {
+  // No native Web Bluetooth (Firefox, Safari...): look for the Phomymo bridge
+  // again - it may have been started (or stopped) since the page loaded
+  if (state.connectionType === 'ble' && !hasNativeBluetooth() && window.isSecureContext) {
+    const found = await detectBluetoothBridge({ force: true });
+    applyBluetoothAvailability(found);
+    if (!found) {
+      showCompatibilityWarnings(); // explains how to start the bridge
+      return;
+    }
+    state.canPrint = true;
+  }
+
   // No transports at all → tell the user which browsers do work
   if (!state.canPrint) {
     alert(
@@ -5535,7 +5547,7 @@ function handleKeyDown(e) {
   }
 
   // Ctrl/Cmd + V to paste — try clipboard image first, fall back to element paste
-  if ((e.ctrlKey || e.metaKey) && e.key === 'v') {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'v' && clipboardReadIsPermissionBased) {
     if (document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
       e.preventDefault();
       handlePaste();
@@ -5677,6 +5689,28 @@ function copyElements() {
   showToast(`${selectedElements.length} element${selectedElements.length > 1 ? 's' : ''} copied`, 'success');
 }
 
+// Chromium gates navigator.clipboard.read() behind a 'clipboard-read' permission.
+// Firefox and Safari instead show a per-call "Paste" prompt (the promise stays
+// pending until it is clicked), so there Ctrl+V is handled through the native
+// paste event instead - see handlePasteEvent().
+let clipboardReadIsPermissionBased = false;
+navigator.permissions?.query({ name: 'clipboard-read' })
+  .then(() => { clipboardReadIsPermissionBased = true; })
+  .catch(() => { /* permission name unsupported: Firefox/Safari */ });
+
+/**
+ * Native paste event (Firefox/Safari): paste a clipboard image, else copied elements
+ */
+function handlePasteEvent(e) {
+  if (clipboardReadIsPermissionBased || state.editingTextId) return;
+  const target = e.target;
+  if (target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+  e.preventDefault();
+  const image = Array.from(e.clipboardData?.files || []).find(f => f.type.startsWith('image/'));
+  if (image) addImageElement(image);
+  else pasteElements();
+}
+
 /**
  * Handle paste — try reading image from system clipboard, fall back to element paste
  */
@@ -5755,12 +5789,13 @@ function hideShortcutsModal() {
  */
 function disableUnsupportedConnOptions(selectEl) {
   if (!selectEl) return;
-  const hasBluetooth = 'bluetooth' in navigator;
+  // Bluetooth is native Web Bluetooth or the local Phomymo bridge (Firefox etc.)
+  const hasBluetooth = BLETransport.isAvailable();
   const hasUsb = 'usb' in navigator;
   for (const opt of selectEl.options) {
-    if (opt.value === 'ble' && !hasBluetooth) {
-      opt.disabled = true;
-      opt.title = 'Bluetooth printing isn\'t supported in this browser';
+    if (opt.value === 'ble') {
+      opt.disabled = !hasBluetooth;
+      opt.title = hasBluetooth ? '' : 'Bluetooth printing in this browser needs the Phomymo Bridge running';
     } else if (opt.value === 'usb' && !hasUsb) {
       opt.disabled = true;
       opt.title = 'USB printing isn\'t supported in this browser';
@@ -5769,9 +5804,67 @@ function disableUnsupportedConnOptions(selectEl) {
 }
 
 /**
- * Check browser compatibility
+ * Check browser compatibility. Browsers without Web Bluetooth (Firefox,
+ * Safari...) first look for the local Phomymo bridge; the warning overlay is
+ * shown only once that probe has finished.
  */
 function checkCompatibility() {
+  if (!hasNativeBluetooth() && window.isSecureContext) {
+    state.canPrint = true; // provisional until the probe finishes; Connect probes again anyway
+    detectBluetoothBridge().then((found) => {
+      applyBluetoothAvailability(found);
+      showCompatibilityWarnings();
+    });
+    return true;
+  }
+  showCompatibilityWarnings();
+  return true; // Always return true to allow app to initialize
+}
+
+/**
+ * Refresh connection options after the bridge probe. Switches to Bluetooth
+ * when the bridge appears and nothing is connected yet.
+ * @param {boolean} bridgeFound
+ */
+function applyBluetoothAvailability(bridgeFound) {
+  disableUnsupportedConnOptions($('#conn-type'));
+  disableUnsupportedConnOptions($('#mobile-conn-type'));
+  if (bridgeFound && state.connectionType !== 'ble' && !state.transport?.isConnected?.()) {
+    state.connectionType = 'ble';
+    if ($('#conn-type')) $('#conn-type').value = 'ble';
+    if ($('#mobile-conn-type')) $('#mobile-conn-type').value = 'ble';
+  }
+  if (bridgeFound) setStatus('Bluetooth ready via the Phomymo Bridge');
+}
+
+/**
+ * HTML for the "start the Phomymo bridge" instructions in the compatibility overlay
+ */
+function bridgeHelpHtml() {
+  const command = 'cd bridge &amp;&amp; npm install &amp;&amp; npm start';
+  return `
+          <div class="rounded-lg border border-gray-200 p-4 space-y-3">
+            <div>
+              <h4 class="font-semibold text-gray-900 text-sm">Print over Bluetooth with the Phomymo Bridge</h4>
+              <p class="text-xs text-gray-600 mt-1">This browser has no Web Bluetooth, but a small helper app on your computer can talk to the printer for it. It needs <a href="https://nodejs.org" target="_blank" rel="noopener" class="underline hover:text-gray-900">Node.js</a> 18 or newer. In your Phomymo folder (<code class="font-mono">git clone https://github.com/transcriptionstream/phomymo</code>), run:</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <code class="flex-1 min-w-0 overflow-x-auto whitespace-nowrap rounded-lg bg-gray-900 text-gray-100 font-mono text-xs px-3 py-2">${command}</code>
+              <button id="bridge-copy-btn" type="button" data-command="${command}" class="flex-shrink-0 px-3 py-2 text-xs font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 focus-visible:ring-offset-2">Copy</button>
+            </div>
+            <p class="text-xs text-gray-500">Already installed? <code class="font-mono">node bridge/phomymo-bridge.mjs</code> starts it too. Then click Retry, or open <a href="http://localhost:8787" class="underline hover:text-gray-900">http://localhost:8787</a>. Prefer no setup? Chrome, Edge and Opera print without the bridge.</p>
+            <div class="flex items-center gap-3">
+              <button id="bridge-retry-btn" type="button" class="px-4 py-2 text-sm font-medium text-white bg-gray-900 rounded-lg hover:bg-gray-800 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 focus-visible:ring-offset-2">Retry</button>
+              <p id="bridge-retry-msg" class="text-xs text-gray-600" role="status" aria-live="polite"></p>
+            </div>
+          </div>`;
+}
+
+/**
+ * Work out what can print in this browser and show the warning overlay if
+ * something is missing.
+ */
+function showCompatibilityWarnings() {
   const warnings = [];
   let canPrint = true;
 
@@ -5780,13 +5873,19 @@ function checkCompatibility() {
     canPrint = false;
   }
 
-  const hasBluetooth = 'bluetooth' in navigator;
+  const hasBluetooth = BLETransport.isAvailable();
+  const viaBridge = BLETransport.usesBridge();
   const hasUsb = 'usb' in navigator;
+  // The bridge can help any browser that lacks Web Bluetooth (over loopback)
+  const offerBridge = !hasBluetooth && window.isSecureContext;
 
   if (!hasBluetooth) {
-    warnings.push('Bluetooth printing isn\'t supported in this browser');
+    warnings.push(offerBridge
+      ? 'Bluetooth printing in this browser needs the Phomymo Bridge, which isn\'t running'
+      : 'Bluetooth printing isn\'t supported in this browser');
   }
-  if (!hasUsb) {
+  // With the bridge, Bluetooth covers every printer except the USB-only PM-241
+  if (!hasUsb && !viaBridge) {
     warnings.push('USB printing isn\'t supported in this browser');
   }
 
@@ -5798,11 +5897,17 @@ function checkCompatibility() {
   // Store print capability in state for disabling print buttons
   state.canPrint = canPrint;
 
+  $('#compatibility-warning')?.remove();
+
   if (warnings.length > 0) {
     // Say what still works when only one transport is missing
     let subtitle = 'Printing requires Chrome, Edge, Opera or another Chromium-based browser';
-    if (canPrint && !hasBluetooth) {
-      subtitle = 'USB printing is available. For Bluetooth printing, use Chrome, Edge or Opera on desktop.';
+    if (offerBridge && !hasUsb) {
+      subtitle = 'Start the Phomymo Bridge to print over Bluetooth from this browser';
+    } else if (canPrint && !hasBluetooth) {
+      subtitle = offerBridge
+        ? 'USB printing is available. For Bluetooth printing, start the Phomymo Bridge below.'
+        : 'USB printing is available. For Bluetooth printing, use Chrome, Edge or Opera on desktop.';
     } else if (canPrint && !hasUsb) {
       subtitle = 'Bluetooth printing is available. For USB printing, use Chrome, Edge or Opera on desktop.';
     }
@@ -5811,7 +5916,7 @@ function checkCompatibility() {
     overlay.id = 'compatibility-warning';
     overlay.className = 'fixed inset-0 bg-gray-900/60 backdrop-blur-sm flex items-center justify-center z-50 p-4';
     overlay.innerHTML = `
-      <div class="bg-white rounded-2xl shadow-2xl w-[600px] max-w-full overflow-hidden">
+      <div class="bg-white rounded-2xl shadow-2xl w-[600px] max-w-full max-h-full overflow-y-auto">
         <!-- Header -->
         <div class="bg-gradient-to-r from-amber-500 to-orange-500 px-5 py-4 text-white relative">
           <div class="flex items-center gap-3">
@@ -5836,6 +5941,7 @@ function checkCompatibility() {
               </div>
             </div>
           </div>
+${offerBridge ? bridgeHelpHtml() : ''}
 
           <!-- Still Available -->
           <div class="grid grid-cols-2 gap-3">
@@ -5899,9 +6005,39 @@ function checkCompatibility() {
     document.getElementById('dismiss-warning-btn').addEventListener('click', () => {
       overlay.remove();
     });
-  }
 
-  return true; // Always return true to allow app to initialize
+    // Bridge instructions: copy the command, retry the probe
+    $('#bridge-copy-btn')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      try {
+        await navigator.clipboard.writeText(btn.dataset.command);
+        btn.textContent = 'Copied';
+      } catch {
+        btn.textContent = 'Select & copy';
+      }
+      setTimeout(() => { btn.textContent = 'Copy'; }, 2000);
+    });
+    $('#bridge-retry-btn')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      const msg = $('#bridge-retry-msg');
+      btn.disabled = true;
+      msg.textContent = 'Looking for the bridge…';
+      const found = await detectBluetoothBridge({ force: true });
+      applyBluetoothAvailability(found);
+      if (found) {
+        state.canPrint = window.isSecureContext;
+        overlay.remove();
+        return;
+      }
+      btn.disabled = false;
+      msg.textContent = 'Still can\'t reach the bridge on 127.0.0.1:8787. Is it running?';
+      // The bridge only answers pages from known addresses; self-hosted copies must be allowed
+      const knownOrigins = ['https://phomymo.affordablemagic.net', 'https://alioun.github.io'];
+      if (!knownOrigins.includes(location.origin) && location.port !== '8787') {
+        msg.textContent += ` If it is, start it with --allow-origin ${location.origin}`;
+      }
+    });
+  }
 }
 
 // =============================================================================
@@ -8172,6 +8308,7 @@ function init() {
 
   // Keyboard shortcuts
   document.addEventListener('keydown', handleKeyDown);
+  document.addEventListener('paste', handlePasteEvent);
 
   // Template toolbar button - toggle template panel
   $('#template-toolbar-btn').addEventListener('click', toggleTemplatePanel);

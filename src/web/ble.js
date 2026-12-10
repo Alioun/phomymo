@@ -9,6 +9,46 @@
  */
 
 import { BLE } from './constants.js';
+import { BridgeBluetooth } from './bridge-bluetooth.js?v=1';
+
+// Bluetooth provider for browsers without Web Bluetooth (Firefox, Safari...):
+// set once detectBluetoothBridge() finds the local Phomymo bridge running.
+let bridgeBluetooth = null;
+
+/**
+ * The Web Bluetooth implementation to use: the browser's own when present,
+ * otherwise the Phomymo bridge (if detected), otherwise null.
+ */
+export function getBluetooth() {
+  if ('bluetooth' in navigator) return navigator.bluetooth;
+  return bridgeBluetooth;
+}
+
+/** True when the browser has native Web Bluetooth. */
+export function hasNativeBluetooth() {
+  return 'bluetooth' in navigator;
+}
+
+/**
+ * Look for the local Phomymo bridge (only when there is no native Web Bluetooth).
+ * @param {Object} [options]
+ * @param {boolean} [options.force] - Probe again even if a bridge was found before
+ * @returns {Promise<boolean>} true when Bluetooth is available through the bridge
+ */
+export async function detectBluetoothBridge({ force = false } = {}) {
+  if (hasNativeBluetooth()) return false;
+  if (bridgeBluetooth && (!force || bridgeBluetooth.isOpen)) return true;
+  const found = await BridgeBluetooth.probe();
+  if (found) {
+    if (!bridgeBluetooth || bridgeBluetooth.url !== found.url) {
+      bridgeBluetooth = new BridgeBluetooth(found.url, found.info);
+    }
+    console.log(`Phomymo bridge ${found.info.version} found at ${found.url}${found.info.mock ? ' (mock mode)' : ''}`);
+    return true;
+  }
+  bridgeBluetooth = null;
+  return false;
+}
 
 // Printer query commands (format: [0x1F, 0x11, X])
 const QUERY_COMMANDS = {
@@ -58,7 +98,12 @@ export class BLETransport {
   }
 
   static isAvailable() {
-    return 'bluetooth' in navigator;
+    return getBluetooth() !== null;
+  }
+
+  /** True when Bluetooth goes through the local Phomymo bridge rather than the browser */
+  static usesBridge() {
+    return !hasNativeBluetooth() && bridgeBluetooth !== null;
   }
 
   /**
@@ -96,8 +141,9 @@ export class BLETransport {
     // Skip trying previously paired devices - they're often "ghost" entries
     // that give "Unsupported device" errors. Go straight to picker where
     // the user can select the device showing signal strength.
-    if ('getDevices' in navigator.bluetooth) {
-      const devices = await navigator.bluetooth.getDevices();
+    const bluetooth = getBluetooth();
+    if ('getDevices' in bluetooth) {
+      const devices = await bluetooth.getDevices();
       console.log('Skipping paired devices (may be ghosts):', devices.map(d => d.name).join(', ') || 'none');
     }
 
@@ -112,7 +158,7 @@ export class BLETransport {
       if (showAllDevices) {
         // User requested to see all devices (Shift+Click on Connect)
         console.log('Showing ALL Bluetooth devices (filter bypassed)');
-        this.device = await navigator.bluetooth.requestDevice({
+        this.device = await bluetooth.requestDevice({
           acceptAllDevices: true,
           optionalServices,
         });
@@ -120,7 +166,7 @@ export class BLETransport {
         // Use name prefix filter to show Phomemo printers
         // This helps filter out ghost devices while still showing the printer
         try {
-          this.device = await navigator.bluetooth.requestDevice({
+          this.device = await bluetooth.requestDevice({
             filters: [
               { namePrefix: 'M' },      // M110, M220, M260, etc.
               { namePrefix: 'D' },      // D30, D110, etc.
@@ -134,8 +180,10 @@ export class BLETransport {
             optionalServices,
           });
         } catch (filterError) {
+          // The bridge picker already offers "Show all devices" - a cancel there is final
+          if (BLETransport.usesBridge() && filterError.name === 'NotFoundError') throw filterError;
           console.log('Name filter failed, trying acceptAllDevices:', filterError.message);
-          this.device = await navigator.bluetooth.requestDevice({
+          this.device = await bluetooth.requestDevice({
             acceptAllDevices: true,
             optionalServices,
           });

@@ -11,7 +11,7 @@ A free, browser-based label designer for Phomemo thermal printers. No drivers ne
 
 ## Quick Start
 
-1. Open https://phomymo.affordablemagic.net in Chrome (or any Chromium-based browser)
+1. Open https://phomymo.affordablemagic.net in Chrome (or any Chromium-based browser). In Firefox, start the [Bluetooth bridge](#firefox-and-other-browsers-without-web-bluetooth) first.
 2. Click **Connect** to pair with your printer via Bluetooth (or **USB** for PM-241)
 3. Design your label and click **Print**
 
@@ -23,7 +23,22 @@ python3 -m http.server 8080
 # Open http://localhost:8080 in Chrome
 ```
 
-**Requires:** Chrome, Edge, or another Chromium-based browser. Web Bluetooth is not available in Firefox or Safari. Android Chrome is supported with full touch UI; iOS is not supported. PM-241 printers require USB (WebUSB).
+**Requires:** Chrome, Edge, or another Chromium-based browser, or Firefox (or another browser without Web Bluetooth) with the [Phomymo Bluetooth bridge](#firefox-and-other-browsers-without-web-bluetooth) running. Android Chrome is supported with full touch UI; iOS is not supported. PM-241 printers require USB (WebUSB, Chromium only).
+
+## Firefox (and other browsers without Web Bluetooth)
+
+Firefox and Safari don't have Web Bluetooth, and Brave turns it off by default. To print from them, run the **Phomymo bridge**: a small Node.js helper that does the Bluetooth part for the page through your operating system's Bluetooth stack. It supports Windows 10/11, macOS and Linux.
+
+You need [Node.js](https://nodejs.org) 18 or newer. From the Phomymo folder:
+
+```bash
+cd bridge && npm install && npm start
+# then open http://localhost:8787 in Firefox
+```
+
+Once installed, `node bridge/phomymo-bridge.mjs` starts it too. Click **Connect** and choose your printer in the in-app picker. Everything else works the same as in Chrome: printer status, all print protocols, and so on.
+
+The bridge only listens on `127.0.0.1`. It only accepts pages from `localhost`, phomymo.affordablemagic.net, and origins you add with `--allow-origin`, so other websites can't use your Bluetooth. If Phomymo can't find the bridge, it shows these instructions with a **Retry** button. `--mock` simulates a D30 without any hardware. See [bridge/README.md](bridge/README.md) for options, platform notes and the protocol.
 
 ## Features
 
@@ -158,6 +173,7 @@ phomymo/
 │       ├── storage.js     # localStorage persistence
 │       ├── templates.js   # Variable substitution & CSV
 │       ├── ble.js         # Web Bluetooth transport
+│       ├── bridge-bluetooth.js # Web Bluetooth shim + device picker for the bridge
 │       ├── usb.js         # WebUSB transport
 │       ├── printer.js     # Print protocols
 │       ├── printers.json  # Built-in printer definitions
@@ -166,6 +182,8 @@ phomymo/
 │           ├── bindings.js   # Event binding helpers
 │           ├── errors.js     # Error handling
 │           └── validation.js # Input validation
+├── bridge/
+│   └── phomymo-bridge.mjs # Local Bluetooth bridge for Firefox etc.
 └── README.md
 ```
 

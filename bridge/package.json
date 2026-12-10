@@ -1,0 +1,22 @@
+{
+  "name": "phomymo-bridge",
+  "version": "1.0.0",
+  "description": "Local Bluetooth bridge that lets Phomymo print from browsers without Web Bluetooth (Firefox, Safari, Brave)",
+  "type": "module",
+  "bin": {
+    "phomymo-bridge": "./phomymo-bridge.mjs"
+  },
+  "main": "./phomymo-bridge.mjs",
+  "scripts": {
+    "start": "node phomymo-bridge.mjs",
+    "mock": "node phomymo-bridge.mjs --mock"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@stoprocent/noble": "^2.3.0",
+    "ws": "^8.18.0"
+  },
+  "license": "MIT"
+}
