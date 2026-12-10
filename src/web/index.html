@@ -65,7 +65,19 @@
   }
   </script>
 
+  <script>
+    // Apply the saved theme before first paint (light | dark | system)
+    (function () {
+      var pref = "system";
+      try { pref = localStorage.getItem("phomymo-theme") || "system"; } catch (e) {}
+      var dark = pref === "dark" || (pref === "system" && window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
+      document.documentElement.classList.toggle("dark", dark);
+      document.documentElement.dataset.themePref = pref;
+    })();
+  </script>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="tailwind.config.js?v=1"></script>
+  <link rel="stylesheet" href="palette.css?v=1">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto:wght@400;500;700&family=Open+Sans:wght@400;600;700&family=Lato:wght@400;700&family=Montserrat:wght@400;500;600;700&family=Oswald:wght@400;500;600&family=Playfair+Display:wght@400;500;600;700&family=Merriweather:wght@400;700&family=Roboto+Mono:wght@400;500;700&family=Source+Code+Pro:wght@400;500;600&display=swap" rel="stylesheet">
@@ -307,8 +319,9 @@
       transform: translateX(0) !important;
     }
   </style>
+  <link rel="stylesheet" href="theme.css?v=1">
 </head>
-<body class="bg-gray-100 h-screen flex flex-col overflow-hidden">
+<body class="app-body h-screen flex flex-col overflow-hidden">
 
   <!-- Mobile Top Bar -->
   <header id="mobile-header" class="mobile-only fixed top-0 left-0 right-0 bg-white border-b border-gray-200 px-3 py-2 z-40">
@@ -324,13 +337,13 @@
       <div class="flex-1 flex items-center gap-2 min-w-0 mx-2">
         <span id="mobile-status-dot" class="w-2 h-2 rounded-full bg-gray-400 flex-shrink-0"></span>
         <span id="mobile-label-name" class="text-sm font-medium text-gray-900 truncate">Untitled Label</span>
-        <button id="mobile-dither-preview-btn" class="p-2 bg-gray-100 text-gray-700 rounded-lg active:bg-gray-200 flex-shrink-0" title="Toggle Print Preview">
+        <button id="mobile-dither-preview-btn" class="p-2 bg-gray-100 text-gray-700 rounded-lg active:bg-gray-200 flex-shrink-0" title="Toggle Print Preview" aria-label="Toggle print preview">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>
           </svg>
         </button>
-        <button id="mobile-print-btn" class="p-2 bg-gray-900 text-white rounded-lg active:bg-gray-700 flex-shrink-0">
+        <button id="mobile-print-btn" class="p-2 bg-blue-600 text-white rounded-lg active:bg-blue-700 flex-shrink-0" aria-label="Print">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/>
           </svg>
@@ -339,30 +352,35 @@
 
       <!-- GitHub & Affordable Magic Links (far right) -->
       <div class="flex items-center gap-2 flex-shrink-0">
-        <a href="https://github.com/transcriptionstream/phomymo" target="_blank" rel="noopener" class="p-1.5 text-gray-600 hover:text-gray-900 active:bg-gray-100 rounded-lg">
+        <a href="https://github.com/Alioun/phomymo" target="_blank" rel="noopener" class="p-1.5 text-gray-600 hover:text-gray-900 active:bg-gray-100 rounded-lg">
           <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/></svg>
-        </a>
-        <a href="https://affordablemagic.net" target="_blank" rel="noopener" class="p-1 active:bg-gray-100 rounded-lg">
-          <img src="https://affordablemagic.net/affordablemagic-400w.png" alt="Affordable Magic" class="h-10">
         </a>
       </div>
     </div>
   </header>
 
   <!-- Desktop Top Bar -->
-  <header class="desktop-only bg-white border-b border-gray-200 px-2 sm:px-4 py-2 flex-shrink-0">
-    <div class="flex items-center justify-between gap-2">
-      <div class="flex items-center gap-2 sm:gap-4 flex-shrink-0">
-        <div class="flex items-center gap-1 sm:gap-2">
-          <h1 class="text-base sm:text-lg font-semibold text-gray-900">Phomymo</h1>
-          <button id="info-btn" class="text-gray-400 hover:text-gray-600 transition-colors" title="About this project">
-            <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-          </button>
+  <header class="app-header desktop-only flex-shrink-0">
+    <div class="app-header-inner">
+      <!-- Brand -->
+      <div class="flex items-center gap-2 flex-shrink-0">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 17v4h10v-4"/><path d="M7 13h.01"/></svg>
         </div>
+        <h1 class="brand-name">Phomymo</h1>
+        <button id="info-btn" class="icon-btn icon-btn-sm" data-tip="About Phomymo" aria-label="About Phomymo">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
+        </button>
+      </div>
 
-        <!-- Label Size -->
-        <div class="flex items-center gap-1 sm:gap-2">
-          <select id="label-size" class="text-xs sm:text-sm px-1.5 sm:px-2 py-1 sm:py-1.5 border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-gray-400">
+      <span class="header-sep" aria-hidden="true"></span>
+
+      <!-- Label Size -->
+      <div class="label-size-group">
+        <label for="label-size" class="field-chip" data-tip="Label size">
+          <svg class="field-chip-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z"/><path d="m14.5 12.5 2-2M11.5 9.5l2-2M8.5 6.5l2-2M17.5 15.5l2-2"/></svg>
+          <span class="sr-only">Label size</span>
+          <select id="label-size" class="field-chip-select">
             <option value="12x40">12x40mm</option>
             <option value="15x30">15x30mm</option>
             <option value="20x30">20x30mm</option>
@@ -383,218 +401,168 @@
             <option value="custom">Custom...</option>
             <option value="multi-label">Multi-Label Roll...</option>
           </select>
-          <!-- P12/A30 length adjust buttons (hidden by default, shown for tape printers) -->
-          <div id="label-length-adjust" class="hidden flex items-center gap-1 ml-1">
-            <button id="length-minus" class="w-6 h-6 flex items-center justify-center bg-gray-200 hover:bg-gray-300 rounded text-sm font-bold" title="Decrease length by 5mm">−</button>
-            <button id="length-plus" class="w-6 h-6 flex items-center justify-center bg-gray-200 hover:bg-gray-300 rounded text-sm font-bold" title="Increase length by 5mm">+</button>
-          </div>
-          <!-- Tape width selector (hidden by default, shown for tape printers like P12/A30) -->
-          <div id="tape-width-selector" class="hidden flex items-center gap-1 ml-2">
-            <span class="text-xs text-gray-500">Tape:</span>
-            <select id="tape-width" class="text-xs px-1.5 py-1 border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-gray-400">
-              <option value="12">12mm</option>
-              <option value="14">14mm</option>
-              <option value="15">15mm</option>
-            </select>
-          </div>
-          <!-- Custom size inputs (hidden by default) -->
-          <div id="custom-size" class="hidden flex items-center gap-1">
-            <input type="number" id="custom-width" class="w-12 sm:w-14 px-1.5 sm:px-2 py-1 sm:py-1.5 text-xs sm:text-sm border border-gray-300 rounded-lg" placeholder="W" min="10" max="100">
-            <span id="custom-size-x" class="text-gray-400 text-xs">x</span>
-            <input type="number" id="custom-height" class="w-12 sm:w-14 px-1.5 sm:px-2 py-1 sm:py-1.5 text-xs sm:text-sm border border-gray-300 rounded-lg" placeholder="H" min="10" max="200">
-            <span class="text-xs text-gray-400">mm</span>
-            <label class="flex items-center gap-1 ml-1 cursor-pointer">
-              <input type="checkbox" id="custom-round" class="w-3.5 h-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500">
-              <span class="text-xs text-gray-500">Round</span>
-            </label>
-            <label id="custom-continuous-wrap" class="hidden flex items-center gap-1 ml-1 cursor-pointer">
-              <input type="checkbox" id="custom-continuous" class="w-3.5 h-3.5 rounded border-gray-300 text-blue-600 focus:ring-blue-500">
-              <span class="text-xs text-gray-500">Continuous</span>
-            </label>
-          </div>
+        </label>
+        <!-- P12/A30 length adjust buttons (hidden by default, shown for tape printers) -->
+        <div id="label-length-adjust" class="hidden flex items-center seg">
+          <button id="length-minus" class="seg-btn" data-tip="Shorter by 5 mm" aria-label="Decrease length by 5mm">−</button>
+          <button id="length-plus" class="seg-btn" data-tip="Longer by 5 mm" aria-label="Increase length by 5mm">+</button>
+        </div>
+        <!-- Tape width selector (hidden by default, shown for tape printers like P12/A30) -->
+        <div id="tape-width-selector" class="hidden flex items-center gap-1.5">
+          <span class="text-xs text-gray-500">Tape</span>
+          <select id="tape-width" class="ctl-select">
+            <option value="12">12mm</option>
+            <option value="14">14mm</option>
+            <option value="15">15mm</option>
+          </select>
+        </div>
+        <!-- Custom size inputs (hidden by default) -->
+        <div id="custom-size" class="hidden flex items-center gap-1.5">
+          <input type="number" id="custom-width" class="ctl-input w-16" placeholder="W" min="10" max="100" aria-label="Custom width in mm">
+          <span id="custom-size-x" class="text-gray-400 text-xs">×</span>
+          <input type="number" id="custom-height" class="ctl-input w-16" placeholder="H" min="10" max="200" aria-label="Custom height in mm">
+          <span class="text-xs text-gray-400">mm</span>
+          <label class="ctl-check">
+            <input type="checkbox" id="custom-round">
+            <span>Round</span>
+          </label>
+          <label id="custom-continuous-wrap" class="hidden ctl-check">
+            <input type="checkbox" id="custom-continuous">
+            <span>Continuous</span>
+          </label>
         </div>
       </div>
 
-      <div class="flex items-center gap-1.5 sm:gap-3">
-        <!-- Connection -->
-        <div class="flex items-center gap-1 sm:gap-2 text-sm">
-          <select id="conn-type" class="hidden sm:block px-2 py-1.5 border border-gray-300 rounded-lg bg-white focus:outline-none text-xs sm:text-sm">
-            <option value="ble">Bluetooth</option>
-            <option value="usb">USB</option>
-          </select>
-          <button id="connect-btn" class="px-2 sm:px-3 py-1 sm:py-1.5 border border-gray-300 rounded-lg bg-white hover:bg-gray-50 text-xs sm:text-sm font-medium transition-colors">
-            Connect
-          </button>
-          <!-- Status dot when not connected -->
-          <div id="status-dot-standalone" class="w-2 h-2 rounded-full bg-gray-400"></div>
-        </div>
+      <div class="flex-1"></div>
 
-        <!-- Printer Info & Print Controls -->
-        <div class="flex items-center gap-0.5 sm:gap-1">
-          <!-- Printer Info Button (shows when connected, beside print button) -->
-          <button id="printer-info-btn" class="hidden px-2 py-1.5 sm:py-2 border border-gray-200 rounded-l-lg bg-gray-50 hover:bg-gray-100 text-xs transition-colors flex items-center gap-1.5" title="Printer Info">
-            <div id="status-dot" class="w-2 h-2 rounded-full bg-gray-400"></div>
-            <span id="printer-info-summary" class="hidden sm:inline text-gray-600">--</span>
-            <svg class="w-3 h-3 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
-          </button>
-          <button id="dither-preview-btn" class="p-1.5 sm:p-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-l-lg transition-colors" title="Toggle Print Preview (shows exact print output)">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
-          </button>
-          <button id="print-settings-btn" class="p-1.5 sm:p-2 bg-gray-100 hover:bg-gray-200 text-gray-700 transition-colors" title="Print Settings">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
-          </button>
-          <button id="print-btn" class="px-3 sm:px-5 py-1.5 sm:py-2 bg-gray-900 hover:bg-gray-800 text-white text-xs sm:text-sm font-medium rounded-r-lg transition-colors">
-            Print
-          </button>
-        </div>
+      <!-- Connection -->
+      <div class="conn-group">
+        <div id="status-dot-standalone" class="status-dot status-dot-off" aria-hidden="true"></div>
+        <select id="conn-type" class="hidden sm:block ctl-select" aria-label="Connection type">
+          <option value="ble">Bluetooth</option>
+          <option value="usb">USB</option>
+        </select>
+        <button id="connect-btn" class="btn btn-outline btn-connect">Connect</button>
+        <!-- Printer Info Button (shows when connected) -->
+        <button id="printer-info-btn" class="hidden printer-pill" data-tip="Printer status" aria-label="Printer status">
+          <div id="status-dot" class="status-dot bg-gray-400"></div>
+          <span id="printer-info-summary" class="printer-pill-text">--</span>
+          <svg class="w-3.5 h-3.5 text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+      </div>
+
+      <span class="header-sep" aria-hidden="true"></span>
+
+      <!-- View & Print Controls -->
+      <div class="flex items-center gap-1">
+        <button id="dither-preview-btn" class="icon-btn bg-gray-100 text-gray-700 rounded-l-lg" data-tip="Print preview (exact thermal output)" aria-label="Toggle print preview">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+        <button id="theme-toggle" class="icon-btn" data-tip="Theme: system" aria-label="Switch color theme">
+          <svg class="theme-icon-light" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m-7.07-14.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+          <svg class="theme-icon-dark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          <svg class="theme-icon-system" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+        </button>
+        <button id="print-settings-btn" class="icon-btn" data-tip="Print settings" aria-label="Print settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-9M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></svg>
+        </button>
+        <button id="print-btn" class="btn btn-primary btn-print">Print</button>
       </div>
     </div>
   </header>
 
-  <!-- Toolbar (Desktop only) -->
-  <div class="desktop-only bg-white border-b border-gray-200 px-2 sm:px-4 py-2 flex-shrink-0">
-    <div class="flex items-center gap-1 sm:gap-2 flex-wrap">
-      <!-- Add Elements -->
-      <button id="add-text" class="toolbar-btn" title="Add Text">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h8m-8 6h16"/></svg>
-        <span class="hidden sm:inline">Text</span>
+  <!-- Context Toolbar (Desktop only) -->
+  <div class="app-toolbar desktop-only flex-shrink-0" role="toolbar" aria-label="Edit tools">
+    <div class="tool-group">
+      <button id="undo-btn" class="icon-btn" disabled data-tip="Undo · Ctrl+Z" aria-label="Undo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
       </button>
-      <button id="add-image" class="toolbar-btn" title="Add Image">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-        <span class="hidden sm:inline">Image</span>
+      <button id="redo-btn" class="icon-btn" disabled data-tip="Redo · Ctrl+Shift+Z" aria-label="Redo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
       </button>
-      <button id="add-barcode" class="toolbar-btn" title="Add Barcode">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h2M4 12h2m10 0h2M4 8h2m10 0h2m2-4H6a2 2 0 00-2 2v12a2 2 0 002 2h12a2 2 0 002-2V6a2 2 0 00-2-2z"/></svg>
-        <span class="hidden sm:inline">Barcode</span>
-      </button>
-      <button id="add-qr" class="toolbar-btn" title="Add QR Code">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h2M4 12h2m10 0h2M4 8h2m10 0h2m2-4H6a2 2 0 00-2 2v12a2 2 0 002 2h12a2 2 0 002-2V6a2 2 0 00-2-2z"/></svg>
-        <span class="hidden sm:inline">QR</span>
-      </button>
-      <!-- Shape dropdown -->
-      <div class="relative flex items-center">
-        <button id="add-shape-btn" class="toolbar-btn toolbar-btn-menu" title="Add Shape">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V5z"/></svg>
-          <span class="hidden sm:inline">Shape</span>
-        </button>
-        <div id="shape-dropdown" class="hidden absolute left-0 top-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg z-[60] py-1 min-w-[120px]">
-          <button data-shape="rectangle" class="shape-option w-full px-3 py-1.5 text-left text-sm hover:bg-gray-100 flex items-center gap-2">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1" stroke-width="2"/></svg>
-            Rectangle
-          </button>
-          <button data-shape="ellipse" class="shape-option w-full px-3 py-1.5 text-left text-sm hover:bg-gray-100 flex items-center gap-2">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="8" ry="6" stroke-width="2"/></svg>
-            Ellipse
-          </button>
-          <button data-shape="triangle" class="shape-option w-full px-3 py-1.5 text-left text-sm hover:bg-gray-100 flex items-center gap-2">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-width="2" d="M12 5l8 14H4z"/></svg>
-            Triangle
-          </button>
-          <button data-shape="line" class="shape-option w-full px-3 py-1.5 text-left text-sm hover:bg-gray-100 flex items-center gap-2">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><line x1="4" y1="12" x2="20" y2="12" stroke-width="2"/></svg>
-            Line
-          </button>
-        </div>
-      </div>
+    </div>
 
-      <div class="toolbar-divider"></div>
-
-      <!-- Element Actions -->
-      <button id="duplicate-btn" class="toolbar-btn" disabled title="Duplicate">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
-        <span class="hidden sm:inline">Duplicate</span>
+    <div class="tool-group">
+      <button id="duplicate-btn" class="icon-btn" disabled data-tip="Duplicate · Ctrl+D" aria-label="Duplicate">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
       </button>
-      <button id="delete-btn" class="toolbar-btn" disabled title="Delete">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
-        <span class="hidden sm:inline">Delete</span>
+      <button id="delete-btn" class="icon-btn icon-btn-danger" disabled data-tip="Delete · Del" aria-label="Delete">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2M10 11v6M14 11v6"/></svg>
       </button>
+    </div>
 
-      <div class="toolbar-divider hidden sm:block"></div>
-
-      <!-- Undo/Redo -->
-      <button id="undo-btn" class="toolbar-btn" disabled title="Undo (Ctrl+Z)">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"/></svg>
-        <span class="hidden sm:inline">Undo</span>
+    <div class="tool-group">
+      <button id="bring-front" class="icon-btn" disabled data-tip="Bring forward" aria-label="Bring forward">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="9" width="12" height="12" rx="2" opacity=".45"/><rect x="9" y="3" width="12" height="12" rx="2" fill="currentColor" fill-opacity=".15"/></svg>
       </button>
-      <button id="redo-btn" class="toolbar-btn" disabled title="Redo (Ctrl+Shift+Z)">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 10h-10a8 8 0 00-8 8v2M21 10l-6 6m6-6l-6-6"/></svg>
-        <span class="hidden sm:inline">Redo</span>
+      <button id="send-back" class="icon-btn" disabled data-tip="Send backward" aria-label="Send backward">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2" opacity=".45"/><rect x="3" y="3" width="12" height="12" rx="2" fill="currentColor" fill-opacity=".15"/></svg>
       </button>
-
-      <div class="toolbar-divider hidden sm:block"></div>
-
-      <!-- Z-Order / Layers -->
-      <button id="bring-front" class="toolbar-btn" disabled title="Raise">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <rect x="4" y="8" width="10" height="10" rx="1" stroke-width="2"/>
-          <rect x="10" y="4" width="10" height="10" rx="1" stroke-width="2" fill="white"/>
-        </svg>
-        <span class="hidden sm:inline">Raise</span>
+      <button id="group-btn" class="icon-btn" disabled data-tip="Group · Ctrl+G" aria-label="Group">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5c0-1.1.9-2 2-2h2M17 3h2c1.1 0 2 .9 2 2v2M21 17v2c0 1.1-.9 2-2 2h-2M7 21H5c-1.1 0-2-.9-2-2v-2"/><rect x="7" y="7" width="7" height="5" rx="1"/><rect x="10" y="12" width="7" height="5" rx="1"/></svg>
       </button>
-      <button id="send-back" class="toolbar-btn" disabled title="Lower">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <rect x="10" y="10" width="10" height="10" rx="1" stroke-width="2"/>
-          <rect x="4" y="4" width="10" height="10" rx="1" stroke-width="2" fill="white"/>
-        </svg>
-        <span class="hidden sm:inline">Lower</span>
+      <button id="ungroup-btn" class="icon-btn" disabled data-tip="Ungroup · Ctrl+Shift+G" aria-label="Ungroup">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="8" height="6" rx="1"/><rect x="11" y="14" width="8" height="6" rx="1"/></svg>
       </button>
+    </div>
 
-      <div class="toolbar-divider hidden sm:block"></div>
-
-      <!-- Grouping -->
-      <button id="group-btn" class="toolbar-btn" disabled title="Group (Ctrl+G)">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 5a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1H5a1 1 0 01-1-1V5zm10 0a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1V5zM4 15a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1H5a1 1 0 01-1-1v-4zm10 0a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1v-4z"/></svg>
-        <span class="hidden sm:inline">Group</span>
+    <!-- Align (to label when one item is selected, to each other when several are) -->
+    <div class="tool-group" id="align-tools">
+      <button class="icon-btn align-tool" data-dir="left" disabled data-tip="Align left" aria-label="Align left">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20"/><rect x="8" y="5" width="12" height="5" rx="1"/><rect x="8" y="14" width="7" height="5" rx="1"/></svg>
       </button>
-      <button id="ungroup-btn" class="toolbar-btn" disabled title="Ungroup (Ctrl+Shift+G)">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 5a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1H5a1 1 0 01-1-1V5zm0 10a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1H5a1 1 0 01-1-1v-4zm10-10a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1V5zm0 10a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1v-4z"/></svg>
-        <span class="hidden sm:inline">Ungroup</span>
+      <button class="icon-btn align-tool" data-dir="hcenter" disabled data-tip="Align centers horizontally" aria-label="Align horizontal centers">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20"/><rect x="5" y="5" width="14" height="5" rx="1"/><rect x="8" y="14" width="8" height="5" rx="1"/></svg>
       </button>
-
-      <div class="toolbar-divider hidden sm:block"></div>
-
-      <!-- Save/Load/Export -->
-      <button id="save-btn" class="toolbar-btn" title="Save">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"/></svg>
-        <span class="hidden sm:inline">Save</span>
+      <button class="icon-btn align-tool" data-dir="right" disabled data-tip="Align right" aria-label="Align right">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 2v20"/><rect x="4" y="5" width="12" height="5" rx="1"/><rect x="9" y="14" width="7" height="5" rx="1"/></svg>
       </button>
-      <button id="load-btn" class="toolbar-btn" title="Load">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
-        <span class="hidden sm:inline">Load</span>
+      <button class="icon-btn align-tool" data-dir="top" disabled data-tip="Align top" aria-label="Align top">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h20"/><rect x="5" y="8" width="5" height="12" rx="1"/><rect x="14" y="8" width="5" height="7" rx="1"/></svg>
+      </button>
+      <button class="icon-btn align-tool" data-dir="vcenter" disabled data-tip="Align centers vertically" aria-label="Align vertical centers">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h20"/><rect x="5" y="5" width="5" height="14" rx="1"/><rect x="14" y="8" width="5" height="8" rx="1"/></svg>
+      </button>
+      <button class="icon-btn align-tool" data-dir="bottom" disabled data-tip="Align bottom" aria-label="Align bottom">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20h20"/><rect x="5" y="4" width="5" height="12" rx="1"/><rect x="14" y="9" width="5" height="7" rx="1"/></svg>
+      </button>
+    </div>
+
+    <div class="flex-1"></div>
+
+    <div class="toolbar-divider hidden" id="template-toolbar-divider"></div>
+    <!-- Template Manage Data (shows when template fields detected) -->
+    <button id="template-toolbar-btn" class="hidden btn btn-soft-purple" data-tip="Manage template data">
+      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18"/><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18"/></svg>
+      <span id="template-toolbar-label">Manage Data</span>
+    </button>
+
+    <div class="tool-group">
+      <button id="save-btn" class="btn btn-ghost" data-tip="Save to this browser">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7M7 3v4a1 1 0 0 0 1 1h7"/></svg>
+        <span>Save</span>
+      </button>
+      <button id="load-btn" class="btn btn-ghost" data-tip="Open a saved design">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg>
+        <span>Open</span>
       </button>
       <div class="relative">
-        <button id="export-btn" class="toolbar-btn toolbar-btn-menu" title="Export">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-          <span class="hidden sm:inline">Export</span>
+        <button id="export-btn" class="btn btn-ghost" aria-haspopup="menu" data-tip="Export as file">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+          <span>Export</span>
+          <svg class="w-3 h-3 opacity-60" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
         </button>
-        <div id="export-dropdown" class="hidden absolute left-0 top-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg z-[60] py-1 min-w-[140px]">
-          <button id="export-json-btn" class="w-full px-4 py-2 text-left text-sm hover:bg-gray-100">Export as JSON</button>
-          <button id="export-pdf-btn" class="w-full px-4 py-2 text-left text-sm hover:bg-gray-100">Export as PDF</button>
-          <button id="export-png-btn" class="w-full px-4 py-2 text-left text-sm hover:bg-gray-100">Export as PNG</button>
+        <div id="export-dropdown" class="hidden menu right-0 top-full mt-1.5 min-w-[180px]" role="menu">
+          <button id="export-json-btn" class="menu-item" role="menuitem">Design file <span class="menu-hint">.json</span></button>
+          <button id="export-pdf-btn" class="menu-item" role="menuitem">PDF document <span class="menu-hint">.pdf</span></button>
+          <button id="export-png-btn" class="menu-item" role="menuitem">Image <span class="menu-hint">.png</span></button>
         </div>
       </div>
+    </div>
 
-      <div class="toolbar-divider hidden sm:block"></div>
-
-      <!-- Elements list -->
-      <div class="relative flex items-center">
-        <button id="elements-btn" class="toolbar-btn toolbar-btn-menu" title="Elements List">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h16M4 18h16"/></svg>
-          <span class="hidden sm:inline">Elements</span>
-        </button>
-        <div id="elements-dropdown" class="hidden absolute left-0 top-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg z-[60] py-1 min-w-[180px] max-h-[300px] overflow-y-auto">
-          <div id="elements-list" class="text-sm">
-            <div class="px-3 py-2 text-gray-400 text-center">No elements</div>
-          </div>
-        </div>
-      </div>
-
-      <div class="toolbar-divider hidden" id="template-toolbar-divider"></div>
-
-      <!-- Template Manage Data (shows when template fields detected) -->
-      <button id="template-toolbar-btn" class="hidden toolbar-btn bg-purple-50 text-purple-700 hover:bg-purple-100 border-purple-200" title="Manage Template Data">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6zM16 13a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1h-2a1 1 0 01-1-1v-6z"/></svg>
-        <span id="template-toolbar-label" class="hidden sm:inline">Manage Data</span>
+    <div class="tool-group">
+      <button id="shortcuts-btn" class="icon-btn" data-tip="Keyboard shortcuts · ?" aria-label="Keyboard shortcuts">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M18 13h.01M8 16h8"/></svg>
       </button>
     </div>
   </div>
@@ -643,9 +611,71 @@
 
   <!-- Main Content -->
   <main class="flex-1 flex overflow-hidden relative">
+    <!-- Insert Rail (Desktop only) -->
+    <nav class="insert-rail desktop-only" aria-label="Add elements">
+      <span class="rail-heading">Add</span>
+      <button id="add-text" class="rail-btn" data-tip="Text" data-tip-side="right" aria-label="Add text">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V4h16v3M9 20h6M12 4v16"/></svg>
+        <span>Text</span>
+      </button>
+      <button id="add-image" class="rail-btn" data-tip="Image or PDF" data-tip-side="right" aria-label="Add image">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/></svg>
+        <span>Image</span>
+      </button>
+      <button id="add-barcode" class="rail-btn" data-tip="Barcode" data-tip-side="right" aria-label="Add barcode">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5v14M8 5v14M12 5v14M17 5v14M21 5v14"/></svg>
+        <span>Barcode</span>
+      </button>
+      <button id="add-qr" class="rail-btn" data-tip="QR code" data-tip-side="right" aria-label="Add QR code">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="3" width="6" height="6" rx="1"/><rect x="3" y="15" width="6" height="6" rx="1"/><path d="M15 15h2v2h-2zM19 19h2v2h-2zM15 19h.01M21 15h.01M12 3v4M12 12h-.01M12 12v.01M3 12h4M12 17v4M17 12h4"/></svg>
+        <span>QR code</span>
+      </button>
+      <!-- Shape flyout -->
+      <div class="relative">
+        <button id="add-shape-btn" class="rail-btn" aria-haspopup="menu" data-tip="Shapes" data-tip-side="right" aria-label="Add shape">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.3 10a.7.7 0 0 1-.63-1.02l3.7-6.37a.7.7 0 0 1 1.23 0l3.7 6.37A.7.7 0 0 1 15.7 10z"/><rect x="3" y="14" width="7" height="7" rx="1"/><circle cx="17.5" cy="17.5" r="3.5"/></svg>
+          <span>Shape</span>
+        </button>
+        <div id="shape-dropdown" class="hidden menu left-full top-0 ml-2 min-w-[150px]" role="menu">
+          <button data-shape="rectangle" class="shape-option menu-item" role="menuitem">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="6" width="16" height="12" rx="1"/></svg>
+            Rectangle
+          </button>
+          <button data-shape="ellipse" class="shape-option menu-item" role="menuitem">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="12" rx="8" ry="6"/></svg>
+            Ellipse
+          </button>
+          <button data-shape="triangle" class="shape-option menu-item" role="menuitem">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 5l8 14H4z"/></svg>
+            Triangle
+          </button>
+          <button data-shape="line" class="shape-option menu-item" role="menuitem">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="12" x2="20" y2="12"/></svg>
+            Line
+          </button>
+        </div>
+      </div>
+
+      <span class="rail-sep" aria-hidden="true"></span>
+
+      <!-- Layers flyout -->
+      <div class="relative">
+        <button id="elements-btn" class="rail-btn" aria-haspopup="menu" data-tip="All elements on the label" data-tip-side="right" aria-label="Layers">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 12.5-8.97 4.08a2 2 0 0 1-1.66 0L2 12.5M22 17.5l-8.97 4.08a2 2 0 0 1-1.66 0L2 17.5"/></svg>
+          <span>Layers</span>
+        </button>
+        <div id="elements-dropdown" class="hidden menu left-full top-0 ml-2 min-w-[220px] max-h-[360px] overflow-y-auto">
+          <div class="menu-title">Layers</div>
+          <div id="elements-list" class="text-sm">
+            <div class="px-3 py-2 text-gray-400 text-center">No elements</div>
+          </div>
+        </div>
+      </div>
+    </nav>
+
     <!-- Canvas Area -->
-    <div class="flex-1 flex items-center justify-center p-3 sm:p-6 overflow-auto relative">
-      <div id="canvas-container" class="rounded-lg shadow-inner transition-transform origin-center" style="touch-action: none;">
+    <div class="canvas-stage flex-1 flex items-center justify-center p-3 sm:p-6 overflow-auto relative">
+      <div id="canvas-container" class="label-sheet rounded-lg transition-transform origin-center" style="touch-action: none;">
         <canvas id="preview-canvas" class="cursor-crosshair rounded-lg" style="touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;"></canvas>
       </div>
 
@@ -653,18 +683,16 @@
       <textarea id="inline-text-editor" class="hidden fixed resize-none border-2 border-blue-400 rounded outline-none p-1" style="background: rgba(255,255,255,0.95); overflow: hidden; z-index: 100; box-sizing: border-box;"></textarea>
 
       <!-- Zoom Controls - Centered bottom (moves to top on mobile) -->
-      <div id="zoom-controls" class="absolute bottom-3 sm:bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-2 sm:gap-3 bg-white rounded-xl shadow-lg border border-gray-200 px-2 sm:px-4 py-2 sm:py-3 z-40">
-        <button id="zoom-out" class="p-1.5 sm:p-2 rounded-lg hover:bg-gray-100 transition-colors" title="Zoom Out">
-          <svg class="w-4 h-4 sm:w-5 sm:h-5 text-gray-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM13 10H7"/></svg>
+      <div id="zoom-controls" class="zoom-pill absolute z-40" role="group" aria-label="Zoom">
+        <button id="zoom-out" class="icon-btn icon-btn-sm" data-tip="Zoom out" aria-label="Zoom out">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/></svg>
         </button>
-        <span id="zoom-level" class="text-sm sm:text-base text-gray-700 w-12 sm:w-14 text-center font-semibold">100%</span>
-        <button id="zoom-in" class="p-1.5 sm:p-2 rounded-lg hover:bg-gray-100 transition-colors" title="Zoom In">
-          <svg class="w-4 h-4 sm:w-5 sm:h-5 text-gray-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM10 7v6m3-3H7"/></svg>
+        <span id="zoom-level" class="zoom-level">100%</span>
+        <button id="zoom-in" class="icon-btn icon-btn-sm" data-tip="Zoom in" aria-label="Zoom in">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5v14"/></svg>
         </button>
-        <div class="w-px h-5 sm:h-6 bg-gray-200"></div>
-        <button id="zoom-reset" class="px-2 sm:px-3 py-1 sm:py-1.5 text-xs sm:text-sm text-gray-600 hover:text-gray-800 hover:bg-gray-100 rounded-lg transition-colors font-medium" title="Reset Zoom">
-          Reset
-        </button>
+        <span class="zoom-sep" aria-hidden="true"></span>
+        <button id="zoom-reset" class="zoom-text-btn tip-end" data-tip="Back to 100%">Reset</button>
       </div>
 
       <!-- Mobile Properties Toggle Button (hidden - replaced by bottom sheet) -->
@@ -728,20 +756,33 @@
     <div id="props-backdrop"></div>
 
     <!-- Properties Panel -->
-    <aside id="props-panel" class="fixed md:relative inset-y-0 right-0 w-72 sm:w-64 bg-white border-l border-gray-200 p-4 overflow-y-auto flex-shrink-0 z-50 transform translate-x-full md:translate-x-0 transition-transform duration-300 ease-in-out shadow-xl md:shadow-none">
+    <aside id="props-panel" class="inspector fixed md:relative inset-y-0 right-0 w-80 bg-white border-l border-gray-200 overflow-y-auto flex-shrink-0 z-50 transform translate-x-full md:translate-x-0 transition-transform duration-300 ease-in-out shadow-xl md:shadow-none">
       <!-- Mobile Close Button -->
       <button id="props-close" class="md:hidden absolute top-3 right-3 p-1 text-gray-400 hover:text-gray-600">
         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
       </button>
-      <h2 class="text-sm font-semibold text-gray-900 mb-4">Properties</h2>
+      <div class="inspector-head">
+        <h2 id="props-title" class="inspector-title">Properties</h2>
+        <span id="props-subtitle" class="inspector-subtitle"></span>
+      </div>
 
       <!-- No Selection State -->
-      <div id="props-empty" class="text-sm text-gray-400 text-center py-8">
-        Click an element to select it,<br>or add a new element.
+      <div id="props-empty" class="inspector-empty">
+        <div class="inspector-empty-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4.04 4.85a.6.6 0 0 1 .81-.81l15.2 6.2a.6.6 0 0 1-.05 1.12l-5.82 1.8a2 2 0 0 0-1.32 1.32l-1.8 5.82a.6.6 0 0 1-1.12.05z"/></svg>
+        </div>
+        <p class="inspector-empty-title">Nothing selected</p>
+        <p class="inspector-empty-text">Pick something on the label to edit it, or add an element from the left.</p>
+        <ul class="inspector-tips">
+          <li><kbd>Shift</kbd> + click selects several</li>
+          <li>Double-click text to type on the label</li>
+          <li><kbd>Ctrl</kbd> <kbd>V</kbd> pastes an image</li>
+          <li><kbd>?</kbd> shows every shortcut</li>
+        </ul>
       </div>
 
       <!-- Element Properties -->
-      <div id="props-content" class="hidden">
+      <div id="props-content" class="hidden inspector-body">
         <!-- Transform: Position, Size, Rotation, Layer - Compact layout -->
         <div class="space-y-2 mb-3">
           <!-- Position & Size: X, Y, W, H in a single row -->
@@ -879,10 +920,10 @@
               <label class="text-[10px] text-gray-400 uppercase tracking-wide">Color</label>
               <div class="flex border border-gray-200 rounded overflow-hidden">
                 <button data-color="black" class="color-btn flex-1 py-1 hover:bg-gray-50" title="Black text">
-                  <span class="block w-3 h-3 mx-auto rounded-sm border border-gray-300 bg-black"></span>
+                  <span class="block w-3 h-3 mx-auto rounded-sm border border-gray-300 bg-ink"></span>
                 </button>
                 <button data-color="white" class="color-btn flex-1 py-1 hover:bg-gray-50 border-l border-gray-200" title="White text">
-                  <span class="block w-3 h-3 mx-auto rounded-sm border border-gray-300 bg-white"></span>
+                  <span class="block w-3 h-3 mx-auto rounded-sm border border-gray-300 bg-paper"></span>
                 </button>
               </div>
             </div>
@@ -893,10 +934,10 @@
                   <span class="block w-3 h-3 mx-auto rounded-sm border border-gray-300" style="background-image: linear-gradient(45deg, #ccc 25%, transparent 25%), linear-gradient(-45deg, #ccc 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #ccc 75%), linear-gradient(-45deg, transparent 75%, #ccc 75%); background-size: 4px 4px; background-position: 0 0, 0 2px, 2px -2px, -2px 0px;"></span>
                 </button>
                 <button data-bg="white" class="bg-btn flex-1 py-1 hover:bg-gray-50 border-l border-gray-200" title="White">
-                  <span class="block w-3 h-3 mx-auto rounded-sm border border-gray-300 bg-white"></span>
+                  <span class="block w-3 h-3 mx-auto rounded-sm border border-gray-300 bg-paper"></span>
                 </button>
                 <button data-bg="black" class="bg-btn flex-1 py-1 hover:bg-gray-50 border-l border-gray-200" title="Black">
-                  <span class="block w-3 h-3 mx-auto rounded-sm border border-gray-300 bg-black"></span>
+                  <span class="block w-3 h-3 mx-auto rounded-sm border border-gray-300 bg-ink"></span>
                 </button>
               </div>
             </div>
@@ -1103,10 +1144,10 @@
               <div class="flex border border-gray-200 rounded overflow-hidden">
                 <button data-stroke="none" class="stroke-btn flex-1 py-1 hover:bg-gray-50 text-[10px]" title="No stroke">None</button>
                 <button data-stroke="black" class="stroke-btn flex-1 py-1 hover:bg-gray-50 border-l border-gray-200" title="Black stroke">
-                  <span class="block w-3 h-3 mx-auto rounded-sm border-2 border-black bg-transparent"></span>
+                  <span class="block w-3 h-3 mx-auto rounded-sm border-2 border-ink bg-transparent"></span>
                 </button>
                 <button data-stroke="white" class="stroke-btn flex-1 py-1 hover:bg-gray-50 border-l border-gray-200" title="White stroke">
-                  <span class="block w-3 h-3 mx-auto rounded-sm border-2 border-white bg-gray-400"></span>
+                  <span class="block w-3 h-3 mx-auto rounded-sm border-2 border-paper bg-gray-400"></span>
                 </button>
               </div>
             </div>
@@ -1127,27 +1168,19 @@
   </main>
 
   <!-- Status Bar -->
-  <footer class="bg-white border-t border-gray-200 px-2 sm:px-4 py-1.5 sm:py-2 flex-shrink-0">
-    <div class="flex items-center justify-between text-xs text-gray-400">
-      <span id="status-message" class="truncate flex-1 mr-2">Ready</span>
-      <div class="flex items-center gap-2 sm:gap-4 flex-shrink-0">
-        <span id="print-size" class="hidden sm:inline">40 x 30 mm</span>
-        <span class="text-gray-300 hidden sm:inline">|</span>
-        <a href="https://github.com/transcriptionstream/phomymo" target="_blank" rel="noopener" class="hover:text-gray-600 transition-colors flex items-center gap-1">
-          <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/></svg>
-          <span class="hidden sm:inline">GitHub</span>
-        </a>
-        <span class="text-gray-300 hidden sm:inline">|</span>
-        <a href="https://donate.stripe.com/7sY7sMese0182tXgn8eAg00" target="_blank" rel="noopener" class="hidden sm:inline-flex items-center gap-1 hover:text-pink-600 transition-colors">
-          <svg class="w-3 h-3 text-pink-500" fill="currentColor" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
-          Donate
-        </a>
-        <span class="text-gray-300 hidden md:inline">|</span>
-        <a href="https://affordablemagic.net" target="_blank" rel="noopener" class="hidden md:inline-flex items-center gap-1 hover:text-gray-600 transition-colors">
-          <img src="https://affordablemagic.net/affordablemagic-400w.png" alt="Affordable Magic" class="h-3">
-          An Affordable Magic product
-        </a>
-      </div>
+  <footer class="status-bar flex-shrink-0">
+    <span id="status-message" class="truncate flex-1 mr-2" role="status" aria-live="polite">Ready</span>
+    <div class="flex items-center gap-3 flex-shrink-0">
+      <span id="print-size" class="status-chip hidden sm:inline-flex">40 x 30 mm</span>
+      <a href="https://github.com/Alioun/phomymo" target="_blank" rel="noopener" class="status-link">
+        <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/></svg>
+        <span class="hidden sm:inline">Source</span>
+      </a>
+      <a href="https://github.com/transcriptionstream/phomymo" target="_blank" rel="noopener" class="status-link hidden md:inline-flex" data-tip="Original project by Affordable Magic">Based on Phomymo</a>
+      <a href="https://donate.stripe.com/7sY7sMese0182tXgn8eAg00" target="_blank" rel="noopener" class="status-link hidden md:inline-flex" data-tip="Support the original author">
+        <svg class="w-3 h-3 text-pink-500" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+        Donate
+      </a>
     </div>
   </footer>
 
@@ -1504,7 +1537,7 @@
             </div>
             <div>
               <h4 class="font-semibold text-gray-900 text-sm">Connect</h4>
-              <p class="text-xs text-gray-600">Click <strong>Connect</strong> to pair with your Phomemo printer via Bluetooth</p>
+              <p class="text-xs text-gray-600">Click <strong>Connect</strong> to pair your Phomemo printer over Bluetooth. Chrome and Edge connect directly; Firefox connects through the small local bridge (see the README).</p>
             </div>
           </div>
           <div class="flex items-start gap-3">
@@ -1513,7 +1546,7 @@
             </div>
             <div>
               <h4 class="font-semibold text-gray-900 text-sm">Design</h4>
-              <p class="text-xs text-gray-600">Add text, barcodes, QR codes, images, and shapes to your label</p>
+              <p class="text-xs text-gray-600">Add text, barcodes, QR codes (Wi-Fi, contacts, links and more), images, and shapes. Use the align tools to line things up.</p>
             </div>
           </div>
           <div class="flex items-start gap-3">
@@ -1545,28 +1578,28 @@
         <!-- GitHub + Donate + Browser -->
         <div class="flex items-center justify-between">
           <div class="flex gap-2">
-            <a href="https://github.com/transcriptionstream/phomymo" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-gray-900 text-white text-xs font-medium rounded-lg hover:bg-gray-800 transition-colors">
+            <a href="https://github.com/Alioun/phomymo" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-gray-900 text-white text-xs font-medium rounded-lg hover:bg-gray-800 transition-colors">
               <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/></svg>
               Star
             </a>
-            <a href="https://github.com/transcriptionstream/phomymo/issues" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white text-gray-700 text-xs font-medium rounded-lg border border-gray-200 hover:bg-gray-50 transition-colors">
+            <a href="https://github.com/Alioun/phomymo/issues" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white text-gray-700 text-xs font-medium rounded-lg border border-gray-200 hover:bg-gray-50 transition-colors">
               Report Issue
             </a>
-            <a href="https://donate.stripe.com/7sY7sMese0182tXgn8eAg00" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-pink-50 text-pink-700 text-xs font-medium rounded-lg border border-pink-200 hover:bg-pink-100 transition-colors">
+            <a href="https://donate.stripe.com/7sY7sMese0182tXgn8eAg00" target="_blank" rel="noopener" title="Support the original Phomymo author" class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-pink-50 text-pink-700 text-xs font-medium rounded-lg border border-pink-200 hover:bg-pink-100 transition-colors">
               <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
               Donate
             </a>
           </div>
-          <p class="text-xs text-gray-400">Requires Chrome, Edge, or Chromium</p>
+          <p class="text-xs text-gray-400">Chrome, Edge, or Firefox + bridge</p>
         </div>
       </div>
 
       <!-- Footer -->
       <div class="bg-gray-50 px-5 py-3 border-t border-gray-100 flex items-center justify-between">
-        <p class="text-xs text-gray-400">Not affiliated with Phomemo</p>
+        <p class="text-xs text-gray-400">A fork of <a class="underline hover:text-gray-600" href="https://github.com/transcriptionstream/phomymo" target="_blank" rel="noopener">Phomymo</a> · Not affiliated with Phomemo</p>
         <a href="https://affordablemagic.net" target="_blank" rel="noopener" class="inline-flex items-center gap-2 px-3 py-1.5 bg-white border border-gray-200 rounded-lg hover:border-gray-300 hover:shadow-sm transition-all">
           <img src="https://affordablemagic.net/affordablemagic-400w.png" alt="Affordable Magic" class="h-4">
-          <span class="text-xs font-medium text-gray-700">An Affordable Magic Product</span>
+          <span class="text-xs font-medium text-gray-700">Original by Affordable Magic</span>
         </a>
       </div>
     </div>
@@ -1665,7 +1698,7 @@
       </div>
 
       <div class="p-4 flex justify-center">
-        <canvas id="full-preview-canvas" class="bg-white shadow-lg rounded max-w-full"></canvas>
+        <canvas id="full-preview-canvas" class="bg-paper shadow-lg rounded max-w-full"></canvas>
       </div>
 
       <div class="p-4 border-t border-gray-200 flex items-center justify-between">
@@ -1968,6 +2001,10 @@
 
         <!-- Actions -->
         <div class="space-y-1">
+          <button id="mobile-theme-btn" class="w-full px-3 py-2.5 text-left text-sm hover:bg-gray-100 active:bg-gray-200 rounded-lg flex items-center gap-3">
+            <svg class="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+            <span>Appearance: <span id="mobile-theme-label" class="text-gray-500">System</span></span>
+          </button>
           <button id="mobile-save-btn" class="w-full px-3 py-2.5 text-left text-sm hover:bg-gray-100 active:bg-gray-200 rounded-lg flex items-center gap-3">
             <svg class="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"/>
@@ -2143,7 +2180,8 @@
     pdfjsModule.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.0.379/pdf.worker.min.mjs';
     window.pdfjsLib = pdfjsModule;
   </script>
-  <script type="module" src="app.js?v=153"></script>
+  <script type="module" src="ui.js?v=1"></script>
+  <script type="module" src="app.js?v=154"></script>
   <script>
     // Show body once styles are ready
     requestAnimationFrame(() => {

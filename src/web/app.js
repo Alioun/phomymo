@@ -4,7 +4,7 @@
  * v116
  */
 
-import { CanvasRenderer } from './canvas.js?v=115';
+import { CanvasRenderer } from './canvas.js?v=116';
 import { BLETransport } from './ble.js?v=105';
 import { USBTransport } from './usb.js?v=102';
 import { print, printDensityTest, isDSeriesPrinter, isP12Printer, isA30Printer, isTapePrinter, isPM241Printer, isTSPLPrinter, isRotatedPrinter, getPrinterWidthBytes, getPrinterDpi, getPrinterAlignment, getPrinterDescription, isDeviceRecognized, getMatchedPattern, loadPrinterDefinitions, getAllPrinterDefinitions, getPrinterDefinition, getCustomPrinterDefinitions, saveCustomPrinterDefinition, deleteCustomPrinterDefinition, isBuiltinPrinter, resetBuiltinPrinter, getAvailableProtocols, getAvailableLabelPresets, getDetectedDefinition } from './printer.js?v=129';
@@ -1736,7 +1736,7 @@ function showPreviewDialog() {
     return `
       <div class="preview-thumbnail cursor-pointer hover:ring-2 hover:ring-blue-500 rounded-lg p-2 bg-gray-50"
            data-index="${idx}">
-        <canvas class="preview-canvas bg-white shadow rounded w-full" data-index="${idx}"></canvas>
+        <canvas class="preview-canvas bg-paper shadow rounded w-full" data-index="${idx}"></canvas>
         <div class="text-xs text-gray-600 mt-1 truncate text-center">${escapeHtml(label)}</div>
         <div class="text-xs text-gray-400 text-center">#${idx + 1}</div>
       </div>
@@ -2285,6 +2285,31 @@ function updateToolbarState() {
   if (ungroupBtn) {
     ungroupBtn.disabled = !canUngroup;
   }
+
+  // Align tools: one item aligns to the label, several align to each other
+  $$('.align-tool').forEach(btn => { btn.disabled = !hasSelection; });
+}
+
+const ELEMENT_TYPE_NAMES = { text: 'Text', image: 'Image', barcode: 'Barcode', qr: 'QR code', shape: 'Shape' };
+let emptyPropsMarkup = null;
+
+/**
+ * Update the inspector header (title + short description of the selection)
+ */
+function updateInspectorHeader(element, selectedCount) {
+  const title = $('#props-title');
+  const subtitle = $('#props-subtitle');
+  if (!title || !subtitle) return;
+  if (element) {
+    title.textContent = ELEMENT_TYPE_NAMES[element.type] || 'Properties';
+    subtitle.textContent = getElementLabel(element);
+  } else if (selectedCount > 1) {
+    title.textContent = 'Selection';
+    subtitle.textContent = `${selectedCount} elements`;
+  } else {
+    title.textContent = 'Properties';
+    subtitle.textContent = '';
+  }
 }
 
 /**
@@ -2293,21 +2318,26 @@ function updateToolbarState() {
 function updatePropertiesPanel() {
   const element = getSelected();
   const selectedCount = state.selectedIds.length;
+  const empty = $('#props-empty');
+  if (emptyPropsMarkup === null) emptyPropsMarkup = empty.innerHTML;
+  updateInspectorHeader(element, selectedCount);
 
   // Handle multi-selection or no selection
   if (!element) {
     if (selectedCount > 1) {
       // Multiple elements selected
-      $('#props-empty').innerHTML = `<span class="text-gray-500">${selectedCount} elements selected</span>`;
+      empty.innerHTML = `
+        <p class="inspector-empty-title">${selectedCount} elements selected</p>
+        <p class="inspector-empty-text">Drag to move them together, use the align tools in the toolbar, or press <kbd>Ctrl</kbd> <kbd>G</kbd> to group.</p>`;
     } else {
-      $('#props-empty').innerHTML = '<span class="text-gray-400">Select an element to edit</span>';
+      empty.innerHTML = emptyPropsMarkup;
     }
-    $('#props-empty').classList.remove('hidden');
+    empty.classList.remove('hidden');
     $('#props-content').classList.add('hidden');
     return;
   }
 
-  $('#props-empty').classList.add('hidden');
+  empty.classList.add('hidden');
   $('#props-content').classList.remove('hidden');
 
   // Update common properties
@@ -5518,6 +5548,74 @@ function handleKeyDown(e) {
   }
 }
 
+const ALIGN_LABELS = {
+  left: 'left', right: 'right', hcenter: 'horizontal centers',
+  top: 'top', bottom: 'bottom', vcenter: 'vertical centers',
+};
+
+/**
+ * Align the selection.
+ * One element (or one group) aligns to its label - or its zone on a
+ * multi-label roll. Several align to the selection's bounding box.
+ * Groups always move as a unit, and rotated elements use their visual bounds.
+ * @param {'left'|'hcenter'|'right'|'top'|'vcenter'|'bottom'} dir
+ */
+function alignSelection(dir) {
+  const selected = getSelectedElements();
+  if (!selected.length || !ALIGN_LABELS[dir]) return;
+
+  const units = new Map();
+  for (const el of selected) {
+    const key = el.groupId || el.id;
+    if (!units.has(key)) units.set(key, []);
+    units.get(key).push(el);
+  }
+  const unitBounds = [...units.values()].map(els => ({ els, b: getMultiElementBounds(els) }));
+
+  let ref;
+  const toLabel = unitBounds.length === 1;
+  if (toLabel) {
+    // Element coordinates are zone-relative in multi-label mode
+    const zone = state.multiLabel.enabled ? state.renderer.multiLabel.zones[selected[0].zone || 0] : null;
+    const dims = state.renderer.getDimensions();
+    ref = zone
+      ? { x: 0, y: 0, width: zone.width, height: zone.height }
+      : { x: 0, y: 0, width: dims.width, height: dims.height };
+  } else {
+    ref = getMultiElementBounds(selected);
+  }
+
+  const moves = [];
+  for (const { els, b } of unitBounds) {
+    let dx = 0, dy = 0;
+    switch (dir) {
+      case 'left': dx = ref.x - b.x; break;
+      case 'right': dx = ref.x + ref.width - (b.x + b.width); break;
+      case 'hcenter': dx = ref.x + ref.width / 2 - (b.x + b.width / 2); break;
+      case 'top': dy = ref.y - b.y; break;
+      case 'bottom': dy = ref.y + ref.height - (b.y + b.height); break;
+      case 'vcenter': dy = ref.y + ref.height / 2 - (b.y + b.height / 2); break;
+    }
+    dx = Math.round(dx);
+    dy = Math.round(dy);
+    if (dx || dy) moves.push({ ids: els.map(e => e.id), dx, dy });
+  }
+
+  if (!moves.length) {
+    setStatus(`Already aligned ${ALIGN_LABELS[dir]}`);
+    return;
+  }
+
+  saveHistory();
+  for (const { ids, dx, dy } of moves) {
+    state.elements = moveElements(state.elements, ids, dx, dy);
+  }
+  autoCloneIfEnabled();
+  updatePropertiesPanel();
+  render();
+  setStatus(`Aligned ${ALIGN_LABELS[dir]}${toLabel ? ' to label' : ''}`);
+}
+
 /**
  * Group selected elements
  */
@@ -7587,6 +7685,12 @@ function init() {
   });
 
   // Elements dropdown
+  // Align tools and shortcuts button (redesigned toolbar)
+  $$('.align-tool').forEach(btn => btn.addEventListener('click', () => alignSelection(btn.dataset.dir)));
+  $('#shortcuts-btn')?.addEventListener('click', showShortcutsModal);
+  // Canvas overflow colors are themed; repaint when the theme flips
+  window.addEventListener('phomymo:themechange', () => render());
+
   $('#elements-btn').addEventListener('click', (e) => {
     e.stopPropagation();
     $('#export-dropdown').classList.add('hidden'); // Close other dropdown

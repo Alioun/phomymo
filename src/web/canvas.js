@@ -25,6 +25,24 @@ const MAX_IMAGE_CACHE_SIZE = 50;
 /**
  * Canvas renderer class
  */
+// Checkerboard + overflow-veil colors follow the UI theme (light/dark).
+// Cached and refreshed when ui.js announces a theme change.
+let checkerColors = null;
+function getCheckerColors() {
+  if (!checkerColors) {
+    const cs = typeof document !== 'undefined' ? getComputedStyle(document.documentElement) : null;
+    checkerColors = [
+      cs?.getPropertyValue('--checker-a').trim() || '#f0f0f0',
+      cs?.getPropertyValue('--checker-b').trim() || '#d0d0d0',
+      cs?.getPropertyValue('--overflow-veil').trim() || 'rgba(100, 100, 100, 0.5)',
+    ];
+  }
+  return checkerColors;
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('phomymo:themechange', () => { checkerColors = null; });
+}
+
 export class CanvasRenderer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -544,8 +562,7 @@ export class CanvasRenderer {
   drawCheckerboard(ctx, x, y, width, height) {
     // Scale square size by zoom for consistent visual appearance
     const squareSize = 10 * this.zoom;
-    const lightColor = '#f0f0f0';
-    const darkColor = '#d0d0d0';
+    const [lightColor, darkColor] = getCheckerColors();
 
     // Fill with light color first
     ctx.fillStyle = lightColor;
@@ -714,7 +731,7 @@ export class CanvasRenderer {
     }
 
     // Fill using evenodd rule (fills area between outer and inner paths)
-    ctx.fillStyle = 'rgba(100, 100, 100, 0.5)';
+    ctx.fillStyle = getCheckerColors()[2];
     ctx.fill('evenodd');
 
     ctx.restore();
