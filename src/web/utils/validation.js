@@ -13,6 +13,7 @@ import {
   BARCODE,
   QR,
 } from '../constants.js';
+import { normalizeQROptions, QR_CONTENT_TYPES, defaultFields } from '../qr.js?v=1';
 
 /**
  * Clamp a number within a range
@@ -273,6 +274,54 @@ export function validateQRData(data) {
 }
 
 /**
+ * Validate advanced QR options (qrOptions).
+ * Missing options are valid and mean "legacy rendering" (designs saved before
+ * advanced QR support), so they stay undefined instead of being filled in.
+ * @param {Object|undefined} options
+ * @returns {{ valid: boolean, error?: string, sanitized: Object|undefined }}
+ */
+export function validateQROptions(options) {
+  if (options === undefined || options === null) {
+    return { valid: true, sanitized: undefined };
+  }
+  if (typeof options !== 'object') {
+    return { valid: false, error: 'Invalid QR options', sanitized: undefined };
+  }
+  return { valid: true, sanitized: normalizeQROptions(options) };
+}
+
+/**
+ * Validate structured QR content (qrContent: { type, fields }).
+ * Unknown types fall back to plain text; values are coerced to the field kinds
+ * declared in qr.js (strings / booleans / select options); unknown keys are dropped.
+ * @param {Object|undefined} content
+ * @returns {{ valid: boolean, error?: string, sanitized: Object|undefined }}
+ */
+export function validateQRContent(content) {
+  if (content === undefined || content === null) {
+    return { valid: true, sanitized: undefined };
+  }
+  const typeDef = QR_CONTENT_TYPES.find(t => t.id === content.type);
+  if (!typeDef) {
+    return { valid: false, error: 'Unknown QR content type', sanitized: { type: 'text', fields: defaultFields('text') } };
+  }
+  const fields = defaultFields(typeDef.id);
+  const input = content.fields && typeof content.fields === 'object' ? content.fields : {};
+  for (const def of typeDef.fields) {
+    if (!(def.key in input)) continue;
+    const value = input[def.key];
+    if (def.kind === 'checkbox') {
+      fields[def.key] = !!value;
+    } else if (def.kind === 'select') {
+      fields[def.key] = def.options.some(([v]) => v === value) ? value : def.options[0][0];
+    } else {
+      fields[def.key] = String(value ?? '').slice(0, QR.MAX_DATA_LENGTH);
+    }
+  }
+  return { valid: true, sanitized: { type: typeDef.id, fields } };
+}
+
+/**
  * Validate text content (non-empty after trim)
  * @param {string} text - Text content
  * @param {number} maxLength - Maximum length (default 10000)
@@ -506,6 +555,12 @@ export function validateElementProps(props, elementType) {
       if ('qrData' in props) {
         const result = validateQRData(props.qrData);
         validated.qrData = result.sanitized;
+      }
+      if ('qrOptions' in props) {
+        validated.qrOptions = validateQROptions(props.qrOptions).sanitized;
+      }
+      if ('qrContent' in props) {
+        validated.qrContent = validateQRContent(props.qrContent).sanitized;
       }
       break;
 
