@@ -50,7 +50,7 @@ export function saveDesign(name, design) {
   };
 
   if (!setAllDesigns(designs)) {
-    throw new Error('Failed to save design');
+    throw new Error('Not enough browser storage to save this design. Delete old designs, or use Export to keep it as a file.');
   }
 
   return true;

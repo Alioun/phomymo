@@ -805,7 +805,7 @@ export function rateScannability(moduleDots, { moduleStyle = 'square', snapped =
   else if (effective < 3) level = 'risky';
   else if (effective < 4) level = 'fair';
   else level = 'good';
-  const labels = { bad: "Won't scan", risky: 'Risky', fair: 'OK', good: 'Good' };
+  const labels = { bad: 'Too small', risky: 'Hard to scan', fair: 'OK', good: 'Good' };
   const d = Number.isInteger(moduleDots) ? String(moduleDots) : moduleDots.toFixed(1);
   const details = {
     bad: `${d} dot${moduleDots === 1 ? '' : 's'} per module: too small, modules merge when printed.`,
@@ -883,21 +883,31 @@ export function analyzeQR(payload, options, { available, pxPerMm = 8, dpi = 203,
   if (opts.snap && !layout.snapped) {
     hints.push('Too small to snap: less than 1 dot per module.');
   }
+  // Size that scans: the next whole dot, and at least the "OK" rating
+  // (3 dots, or 4 for styled modules that are rated one dot lower)
+  let fixMm = null;
+  if (rating.level === 'bad' || rating.level === 'risky') {
+    const okDots = opts.moduleStyle !== 'square' ? 4 : 3;
+    const targetDots = Math.max(okDots, layout.snapped ? layout.moduleSize + 1 : Math.ceil(moduleDots) + 1);
+    fixMm = (targetDots * layout.totalModules) / pxPerMm;
+  }
   if (rating.level !== 'good') {
-    if (layout.snapped) {
+    if (fixMm !== null) {
+      hints.push(`Make the code ${fixMm.toFixed(1)} mm wide so phones can read it.`);
+    } else if (layout.snapped) {
       const nextDots = layout.moduleSize + 1;
       const needMm = (nextDots * layout.totalModules) / pxPerMm;
-      hints.push(`Enlarge the element to ${needMm.toFixed(1)} mm for ${nextDots}-dot modules.`);
+      hints.push(`Make the code ${needMm.toFixed(1)} mm wide so phones can read it.`);
     }
     const v = maxVersionForDots(available, opts.quietZone, 4);
     if (v >= 1) {
       hints.push(`For 4-dot modules at this size keep the code at version ≤ ${v} (≤ ${getByteCapacity(v, ecc)} bytes at ECC ${ecc}).`);
     } else {
-      hints.push('Element is too small for 4-dot modules even at version 1; make it larger.');
+      hints.push('This label is too small for this much data. Shorten the content or use a bigger label.');
     }
   }
   if (opts.quietZone < QR_LIMITS.RECOMMENDED_QUIET_ZONE) {
-    hints.push(`Quiet zone ${opts.quietZone} (spec: 4). Fine on a blank label edge; keep other elements away from the code.`);
+    hints.push(`Margin is ${opts.quietZone} (4 recommended). Fine at a label edge; keep text and shapes away from the code.`);
   }
   if (opts.invert) {
     hints.push('Inverted codes scan on most phones, but some older scanner apps cannot read them.');
@@ -923,6 +933,7 @@ export function analyzeQR(payload, options, { available, pxPerMm = 8, dpi = 203,
     codeMm: (layout.snapped ? layout.canvasSize : available) / pxPerMm,
     rating,
     hints,
+    fixMm,
   };
 }
 

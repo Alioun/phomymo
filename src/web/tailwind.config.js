@@ -20,6 +20,13 @@
     colors[hue] = {};
     for (const k of shades) colors[hue][k] = `rgb(var(--c-${hue}-${k}) / <alpha-value>)`;
   }
+  // Hues without their own tokens borrow the nearest themed ramp, so stray
+  // pink/indigo/orange/yellow/slate utilities still follow dark mode.
+  colors.pink = colors.red;
+  colors.indigo = colors.blue;
+  colors.orange = colors.amber;
+  colors.yellow = colors.amber;
+  colors.slate = colors.gray;
   // Unthemed literals for places that must stay paper-white / ink-black
   // (label swatches, print previews).
   colors.paper = '#ffffff';

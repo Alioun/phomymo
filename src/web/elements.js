@@ -3,7 +3,7 @@
  * Handles creation, manipulation, and hit testing of label elements
  */
 
-import { parsePayload, QR_DEFAULT_OPTIONS } from './qr.js?v=1';
+import { parsePayload, QR_DEFAULT_OPTIONS } from './qr.js?v=2';
 
 /**
  * Generate unique ID

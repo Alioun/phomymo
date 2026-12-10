@@ -180,8 +180,10 @@ export class BLETransport {
             optionalServices,
           });
         } catch (filterError) {
-          // The bridge picker already offers "Show all devices" - a cancel there is final
-          if (BLETransport.usesBridge() && filterError.name === 'NotFoundError') throw filterError;
+          // NotFoundError = the user closed the chooser (native or bridge).
+          // That's their answer: don't pop a second, unfiltered chooser.
+          // (Shift+Click on Connect still shows every device.)
+          if (filterError.name === 'NotFoundError') throw filterError;
           console.log('Name filter failed, trying acceptAllDevices:', filterError.message);
           this.device = await bluetooth.requestDevice({
             acceptAllDevices: true,
@@ -222,7 +224,7 @@ export class BLETransport {
       }
     }
 
-    throw new Error('Failed to connect after multiple attempts');
+    throw new Error("Couldn't connect. Make sure the printer is on and not connected to your phone, then try again.");
   }
 
   /**
@@ -291,6 +293,8 @@ export class BLETransport {
           return;
         }
         console.log('Disconnected');
+        const intentional = this._closing;
+        this._closing = false;
         this.connected = false;
         this.server = null;
         this.service = null;
@@ -301,12 +305,13 @@ export class BLETransport {
         }
         this.notifyChar = null;
         this._notificationHandler = null;
-        if (this.onDisconnect) this.onDisconnect();
+        if (!intentional && this.onDisconnect) this.onDisconnect();
       });
       this.device._hasDisconnectHandler = true;
     }
 
     // Reset state before attempting connection (important for retries)
+    this._closing = false;
     this.connected = false;
     this.server = null;
     this.service = null;
@@ -338,7 +343,7 @@ export class BLETransport {
     }
 
     if (!this.service) {
-      throw new Error(`No compatible Bluetooth service found. Last error: ${lastError?.message}`);
+      throw new Error(`That device doesn't look like a Phomemo printer. Choose one named like D30, M110 or P12. (${lastError?.message || 'no printer service'})`);
     }
 
     console.log('Getting characteristics...');
@@ -397,6 +402,8 @@ export class BLETransport {
    * Disconnect from device
    */
   async disconnect() {
+    // Deliberate: the gattserverdisconnected handler must not report it
+    this._closing = true;
     // Stop notifications and remove listener before disconnecting
     if (this.notifyChar) {
       try {

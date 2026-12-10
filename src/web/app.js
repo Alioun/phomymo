@@ -4,8 +4,8 @@
  * v116
  */
 
-import { CanvasRenderer } from './canvas.js?v=117';
-import { BLETransport, detectBluetoothBridge, hasNativeBluetooth } from './ble.js?v=106';
+import { CanvasRenderer } from './canvas.js?v=118';
+import { BLETransport, detectBluetoothBridge, hasNativeBluetooth } from './ble.js?v=107';
 import { USBTransport } from './usb.js?v=102';
 import { print, printDensityTest, isDSeriesPrinter, isP12Printer, isA30Printer, isTapePrinter, isPM241Printer, isTSPLPrinter, isRotatedPrinter, getPrinterWidthBytes, getPrinterDpi, getPrinterAlignment, getPrinterDescription, isDeviceRecognized, getMatchedPattern, loadPrinterDefinitions, getAllPrinterDefinitions, getPrinterDefinition, getCustomPrinterDefinitions, saveCustomPrinterDefinition, deleteCustomPrinterDefinition, isBuiltinPrinter, resetBuiltinPrinter, getAvailableProtocols, getAvailableLabelPresets, getDetectedDefinition } from './printer.js?v=129';
 import {
@@ -36,7 +36,7 @@ import {
   collapseToSingleZone,
   hasElementsInHigherZones,
   removeElementsInHigherZones,
-} from './elements.js?v=102';
+} from './elements.js?v=103';
 import {
   HandleType,
   getHandleAtPoint,
@@ -54,7 +54,7 @@ import {
   loadDesign,
   listDesigns,
   deleteDesign,
-} from './storage.js?v=100';
+} from './storage.js?v=101';
 import {
   extractFields,
   hasTemplateFields,
@@ -84,7 +84,7 @@ import {
   D_SERIES_ROUND_LABELS,
   TAPE_LABEL_SIZES,
   PM241_LABEL_SIZES,
-} from './constants.js?v=105';
+} from './constants.js';
 import {
   bindCheckbox,
   bindToggleButton,
@@ -130,7 +130,7 @@ import {
   validateJSONFile,
   validatePosition,
   validateQRContent,
-} from './utils/validation.js?v=103';
+} from './utils/validation.js';
 import {
   QR_CONTENT_TYPES,
   getContentType,
@@ -141,11 +141,69 @@ import {
   analyzeQR,
   hasTemplateTokens,
   SCANNABILITY_HELP,
-} from './qr.js?v=1';
+} from './qr.js?v=2';
 
 // DOM helpers
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => document.querySelectorAll(sel);
+
+/**
+ * Write a form field's value from state - unless the user is typing in it.
+ * Rewriting the focused field moves the caret, drops the selection and
+ * replaces a half-typed value with its clamped/rounded form (e.g. font size
+ * "3" on the way to "36" becomes "6"). The field resyncs on the next
+ * update after it loses focus.
+ * @param {string|HTMLElement} target - selector or element
+ * @param {*} value
+ */
+function setFieldValue(target, value) {
+  const el = typeof target === 'string' ? $(target) : target;
+  if (!el) return;
+  const typing = el === document.activeElement &&
+    (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !/^(checkbox|radio|range|button)$/.test(el.type)));
+  if (typing) return;
+  el.value = value;
+}
+
+/**
+ * aria-checked for a segmented option. Only touches role="radio" options,
+ * so plain buttons don't get a stray attribute.
+ */
+function setAriaChecked(btn, on) {
+  if (btn?.getAttribute('role') === 'radio') btn.setAttribute('aria-checked', String(!!on));
+}
+
+/**
+ * Write a button's visible text without destroying its icon: uses its
+ * .btn-label span when present, else its last text node, else textContent.
+ */
+function setButtonLabel(btn, text) {
+  if (!btn) return;
+  const label = btn.querySelector('.btn-label');
+  if (label) { label.textContent = text; return; }
+  if (btn.querySelector('svg')) {
+    const textNode = [...btn.childNodes].reverse().find(n => n.nodeType === 3 && n.textContent.trim());
+    if (textNode) { textNode.textContent = text; return; }
+    const span = document.createElement('span');
+    span.className = 'btn-label';
+    span.textContent = text;
+    btn.appendChild(span);
+    return;
+  }
+  btn.textContent = text;
+}
+
+/** A button's current visible text (see setButtonLabel) */
+function getButtonLabel(btn) {
+  if (!btn) return '';
+  const label = btn.querySelector('.btn-label');
+  if (label) return label.textContent;
+  if (btn.querySelector('svg')) {
+    const textNode = [...btn.childNodes].reverse().find(n => n.nodeType === 3 && n.textContent.trim());
+    return textNode ? textNode.textContent.trim() : '';
+  }
+  return btn.textContent.trim();
+}
 
 // Default to M-series sizes (imported from constants.js)
 let LABEL_SIZES = { ...M_SERIES_LABEL_SIZES, ...M_SERIES_ROUND_LABELS };
@@ -273,11 +331,30 @@ function getSavedDeviceModel(deviceName) {
   return mappings[deviceName] || null;
 }
 
+let statusRevertTimer = null;
+
 /**
- * Update status message
+ * Update the status bar (ambient state). Errors fall back to "Ready" after
+ * 8s so a stale failure isn't mistaken for the current state.
+ * @param {string} message
+ * @param {{error?: boolean}} [opts]
  */
-function setStatus(message) {
-  $('#status-message').textContent = message;
+function setStatus(message, { error = false } = {}) {
+  const el = $('#status-message');
+  if (!el) return;
+  el.textContent = message;
+  clearTimeout(statusRevertTimer);
+  if (error) {
+    statusRevertTimer = setTimeout(() => {
+      if (el.textContent === message) el.textContent = 'Ready';
+    }, 8000);
+  }
+}
+
+/** Report a failure: error toast, raw detail stays in the console */
+function reportError(message, err) {
+  if (err) console.error(err);
+  showToast(message, 'error');
 }
 
 /**
@@ -294,12 +371,12 @@ function isLocalFontAccessAvailable() {
 async function loadLocalFonts() {
   if (!isLocalFontAccessAvailable()) {
     console.log('Local Font Access API not available');
-    setStatus('System fonts not supported in this browser');
+    showToast("This browser can't list your system fonts. Try Chrome or Edge on a computer.", 'info');
     return false;
   }
 
   try {
-    setStatus('Requesting font access...');
+    setStatus('Requesting font access…');
     const fonts = await window.queryLocalFonts();
 
     // Deduplicate by family name, keep unique families
@@ -326,9 +403,9 @@ async function loadLocalFonts() {
   } catch (err) {
     console.error('Failed to load local fonts:', err);
     if (err.name === 'NotAllowedError') {
-      setStatus('Font access denied. Enable in browser settings.');
+      showToast('Font access was blocked. Allow “Fonts” for this site in your browser settings.', 'error');
     } else {
-      setStatus('Failed to load system fonts');
+      showToast("Couldn't load your system fonts. Try again.", 'error');
     }
     return false;
   }
@@ -557,47 +634,87 @@ function resetHistory() {
   updateUndoRedoButtons();
 }
 
+const TOAST_DURATION = { error: 5000, default: 2500 };
+
 /**
- * Show a toast notification
+ * Show a toast notification (outcomes and errors; ambient state goes to the
+ * status bar). Styled by the .toast classes in theme.css.
  * @param {string} message - Message to display
- * @param {string} type - 'success', 'error', 'info', or 'warning'
- * @param {number} duration - Duration in ms (default 2000)
+ * @param {'success'|'error'|'info'|'warning'} [type='info']
+ * @param {number} [duration] - ms; defaults to 5s for errors, 2.5s otherwise
+ * @param {{label: string, onClick: Function}} [action] - optional inline action
+ * @returns {{dismiss: Function}}
  */
-function showToast(message, type = 'info', duration = 2000) {
+function showToast(message, type = 'info', duration, action) {
   const container = $('#toast-container');
+  if (!container) {
+    setStatus(message);
+    return { dismiss() {} };
+  }
+  if (!['success', 'error', 'warning', 'info'].includes(type)) type = 'info';
+  const ms = duration ?? (action ? 6000 : (TOAST_DURATION[type] ?? TOAST_DURATION.default));
 
-  // Create toast element
   const toast = document.createElement('div');
-  toast.className = 'px-4 py-2 rounded-lg shadow-lg text-sm font-medium transform transition-all duration-300 translate-y-2 opacity-0';
+  toast.className = `toast toast-${type}`;
+  toast.style.pointerEvents = 'auto';
+  // Errors interrupt; everything else is announced politely by the container
+  if (type === 'error') toast.setAttribute('role', 'alert');
 
-  // Set colors based on type
-  switch (type) {
-    case 'success':
-      toast.classList.add('bg-green-600', 'text-white');
-      break;
-    case 'error':
-      toast.classList.add('bg-red-600', 'text-white');
-      break;
-    case 'warning':
-      toast.classList.add('bg-yellow-500', 'text-white');
-      break;
-    default:
-      toast.classList.add('bg-gray-800', 'text-white');
+  const text = document.createElement('span');
+  text.className = 'toast-message';
+  text.textContent = message;
+  toast.appendChild(text);
+
+  let removed = false;
+  let timer = null;
+  const dismiss = () => {
+    if (removed) return;
+    removed = true;
+    clearTimeout(timer);
+    toast.classList.add('toast-leaving');
+    let gone = false;
+    const remove = () => { if (!gone) { gone = true; toast.remove(); } };
+    toast.addEventListener('animationend', remove, { once: true });
+    setTimeout(remove, 400); // no animation (reduced motion / CSS not loaded)
+  };
+
+  if (action?.label && typeof action.onClick === 'function') {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'toast-action';
+    btn.textContent = action.label;
+    btn.addEventListener('click', () => {
+      dismiss();
+      action.onClick();
+    });
+    toast.appendChild(btn);
   }
 
-  toast.textContent = message;
+  // Hover / focus pauses the countdown so a toast can be read or acted on
+  let remaining = ms;
+  let startedAt = 0;
+  const start = () => {
+    if (removed) return;
+    startedAt = Date.now();
+    clearTimeout(timer);
+    timer = setTimeout(dismiss, remaining);
+  };
+  const pause = () => {
+    clearTimeout(timer);
+    remaining = Math.max(800, remaining - (Date.now() - startedAt));
+  };
+  toast.addEventListener('mouseenter', pause);
+  toast.addEventListener('mouseleave', start);
+  toast.addEventListener('focusin', pause);
+  toast.addEventListener('focusout', start);
+
   container.appendChild(toast);
-
-  // Animate in
-  requestAnimationFrame(() => {
-    toast.classList.remove('translate-y-2', 'opacity-0');
-  });
-
-  // Remove after duration
-  setTimeout(() => {
-    toast.classList.add('translate-y-2', 'opacity-0');
-    setTimeout(() => toast.remove(), 300);
-  }, duration);
+  // Keep the stack short: drop the oldest beyond three
+  const live = [...container.querySelectorAll('.toast:not(.toast-leaving)')];
+  if (live.length > 3) live.slice(0, live.length - 3).forEach(t => t._dismiss?.());
+  toast._dismiss = dismiss;
+  start();
+  return { dismiss };
 }
 
 /**
@@ -612,21 +729,35 @@ function showPrintProgress(title, total) {
   printProgressCancelled = false;
   const modal = $('#print-progress-modal');
   $('#progress-title').textContent = title;
-  $('#progress-subtitle').textContent = 'Preparing...';
-  $('#progress-bar').style.width = '0%';
+  $('#progress-subtitle').textContent = 'Getting the printer ready…';
+  setProgressBar(0);
   $('#progress-detail').textContent = `0 of ${total}`;
   modal.classList.remove('hidden');
   modal.classList.add('flex');
 }
 
+/** Set the batch progress bar width and its ARIA value */
+function setProgressBar(percent) {
+  const bar = $('#progress-bar');
+  if (!bar) return;
+  const p = Math.max(0, Math.min(100, Math.round(percent)));
+  bar.style.width = `${p}%`;
+  const meter = bar.closest('[role="progressbar"]') || bar;
+  meter.setAttribute('aria-valuenow', String(p));
+}
+
 /**
  * Update print progress
+ * @param {number} current - 1-based item being printed
+ * @param {number} total
+ * @param {string} [sublabel]
+ * @param {number} [itemProgress=0] - 0-100 progress within the current item
  */
-function updatePrintProgress(current, total, sublabel = '') {
-  const percent = Math.round((current / total) * 100);
-  $('#progress-bar').style.width = `${percent}%`;
+function updatePrintProgress(current, total, sublabel = '', itemProgress = 0) {
+  const fraction = total > 0 ? ((current - 1) + itemProgress / 100) / total : 0;
+  setProgressBar(fraction * 100);
   $('#progress-detail').textContent = `${current} of ${total}`;
-  $('#progress-subtitle').textContent = sublabel || `Printing label ${current}...`;
+  $('#progress-subtitle').textContent = sublabel || `Printing label ${current}…`;
 }
 
 /**
@@ -783,6 +914,38 @@ function updatePrinterInfoFromQuery(field, value, allInfo) {
  * @param {string} deviceName - BLE device name (optional)
  * @param {string} model - Printer model override (optional)
  */
+/**
+ * Label size presets for a printer (same lists the label size menu shows)
+ * @returns {{rectSizes: object, roundSizes: object, continuousSizes: object, defaultKey: string, isTape: boolean, isDSeries: boolean}}
+ */
+function getLabelSizePresets(deviceName = '', model = 'auto') {
+  const isTape = isTapePrinter(deviceName, model);
+  const isDSeries = isDSeriesPrinter(deviceName, model);
+  const isPM241 = isPM241Printer(deviceName, model);
+  let rectSizes, roundSizes, defaultKey;
+  if (isTape) {
+    rectSizes = Object.fromEntries(
+      Object.entries(TAPE_LABEL_SIZES).filter(([, size]) => size.tapeWidth === state.tapeWidth)
+    );
+    roundSizes = {};
+    defaultKey = `40x${state.tapeWidth}`;
+  } else if (isDSeries) {
+    rectSizes = D_SERIES_LABEL_SIZES;
+    roundSizes = D_SERIES_ROUND_LABELS;
+    defaultKey = '40x12';
+  } else if (isPM241) {
+    rectSizes = PM241_LABEL_SIZES;
+    roundSizes = {};
+    defaultKey = '102x152';
+  } else {
+    rectSizes = M_SERIES_LABEL_SIZES;
+    roundSizes = M_SERIES_ROUND_LABELS;
+    defaultKey = '40x30';
+  }
+  const continuousSizes = isDSeries ? D_SERIES_CONTINUOUS_SIZES : {};
+  return { rectSizes, roundSizes, continuousSizes, defaultKey, isTape, isDSeries };
+}
+
 function updateLabelSizeDropdown(deviceName = '', model = 'auto') {
   const select = $('#label-size');
   const currentValue = select.value;
@@ -835,7 +998,7 @@ function updateLabelSizeDropdown(deviceName = '', model = 'auto') {
   for (const [key, size] of Object.entries(rectSizes)) {
     const option = document.createElement('option');
     option.value = key;
-    option.textContent = `${size.width}x${size.height}mm`;
+    option.textContent = `${size.width} × ${size.height} mm`;
     select.appendChild(option);
   }
 
@@ -864,7 +1027,7 @@ function updateLabelSizeDropdown(deviceName = '', model = 'auto') {
     for (const [key, size] of Object.entries(continuousSizes)) {
       const option = document.createElement('option');
       option.value = key;
-      option.textContent = `${size.width}x${size.height}mm (cont.)`;
+      option.textContent = `${size.width} × ${size.height} mm, continuous`;
       select.appendChild(option);
     }
   }
@@ -872,13 +1035,13 @@ function updateLabelSizeDropdown(deviceName = '', model = 'auto') {
   // Add custom option
   const customOption = document.createElement('option');
   customOption.value = 'custom';
-  customOption.textContent = 'Custom...';
+  customOption.textContent = 'Custom…';
   select.appendChild(customOption);
 
   // Add multi-label option
   const multiLabelOption = document.createElement('option');
   multiLabelOption.value = 'multi-label';
-  multiLabelOption.textContent = 'Multi-Label Roll...';
+  multiLabelOption.textContent = 'Several labels across…';
   select.appendChild(multiLabelOption);
 
   // Try to restore current size or pick a sensible default
@@ -955,7 +1118,7 @@ function updateMobileLabelSizeDropdown(deviceName = '', model = 'auto') {
   for (const [key, size] of Object.entries(rectSizes)) {
     const option = document.createElement('option');
     option.value = key;
-    option.textContent = `${size.width}x${size.height}mm`;
+    option.textContent = `${size.width} × ${size.height} mm`;
     mobileSelect.appendChild(option);
   }
 
@@ -984,7 +1147,7 @@ function updateMobileLabelSizeDropdown(deviceName = '', model = 'auto') {
     for (const [key, size] of Object.entries(continuousSizes)) {
       const option = document.createElement('option');
       option.value = key;
-      option.textContent = `${size.width}x${size.height}mm (cont.)`;
+      option.textContent = `${size.width} × ${size.height} mm, continuous`;
       mobileSelect.appendChild(option);
     }
   }
@@ -992,13 +1155,13 @@ function updateMobileLabelSizeDropdown(deviceName = '', model = 'auto') {
   // Add custom option
   const customOption = document.createElement('option');
   customOption.value = 'custom';
-  customOption.textContent = 'Custom...';
+  customOption.textContent = 'Custom…';
   mobileSelect.appendChild(customOption);
 
   // Add multi-label option
   const multiLabelOption = document.createElement('option');
   multiLabelOption.value = 'multi-label';
-  multiLabelOption.textContent = 'Multi-Label...';
+  multiLabelOption.textContent = 'Several labels across…';
   mobileSelect.appendChild(multiLabelOption);
 
   // Sync with desktop selection
@@ -1181,79 +1344,196 @@ function zoomOut() {
 }
 
 /**
- * Reset zoom to 100%
+ * "Fit" button: fit the label to the stage
  */
 function zoomReset() {
-  state.zoom = 1;
-  updateZoom();
-  resetPanOffset();
+  zoomToFit();
 }
 
+const FIT = { PADDING: 96, PADDING_MOBILE: 20, MAX_ZOOM: 3, LONG_TAPE_RATIO: 4, LONG_TAPE_MIN_ZOOM: 0.5 };
+
 /**
- * Zoom to fit label within visible canvas area
- * Calculates optimal zoom level so the entire label is visible
+ * Zoom so the whole label fits the stage with breathing room (96px a side
+ * on desktop), up to 300%. Very long tapes (aspect > 4) fit their short
+ * side instead (at least 50%) and the stage scrolls along the length.
  */
 function zoomToFit() {
-  // Get the canvas area container (parent of canvas-container)
-  const canvasArea = $('#canvas-container')?.parentElement;
-  if (!canvasArea) return;
+  const stage = $('#canvas-container')?.parentElement;
+  if (!stage || !state.renderer) return;
 
-  // Get available space (with some padding)
-  const padding = 48; // px padding on each side
-  const availableWidth = canvasArea.clientWidth - padding * 2;
-  const availableHeight = canvasArea.clientHeight - padding * 2;
-
-  // Get label dimensions in pixels (from renderer)
   const dims = state.renderer.getDimensions();
   if (!dims.width || !dims.height) return;
 
-  // Calculate zoom to fit both dimensions
-  const zoomX = availableWidth / dims.width;
-  const zoomY = availableHeight / dims.height;
-  let fitZoom = Math.min(zoomX, zoomY);
+  const pad = state.mobile?.isMobile ? FIT.PADDING_MOBILE : FIT.PADDING;
+  const availW = Math.max(stage.clientWidth - pad * 2, stage.clientWidth * 0.5, 40);
+  const availH = Math.max(stage.clientHeight - pad * 2, stage.clientHeight * 0.5, 40);
 
-  // Clamp to valid zoom range
-  fitZoom = Math.max(ZOOM.MIN, Math.min(ZOOM.MAX, fitZoom));
+  const long = Math.max(dims.width, dims.height);
+  const short = Math.min(dims.width, dims.height);
+  let fit;
+  if (long / short > FIT.LONG_TAPE_RATIO) {
+    const shortAvail = dims.width >= dims.height ? availH : availW;
+    fit = Math.max(FIT.LONG_TAPE_MIN_ZOOM, shortAvail / short);
+  } else {
+    fit = Math.min(availW / dims.width, availH / dims.height);
+  }
 
-  // Round to nearest step for cleaner display
-  fitZoom = Math.round(fitZoom / ZOOM.STEP) * ZOOM.STEP;
-  fitZoom = Math.max(ZOOM.MIN, Math.min(ZOOM.MAX, fitZoom));
+  // Tidy value (floor to 5%) within the allowed range
+  fit = Math.floor(fit * 20) / 20;
+  fit = Math.max(ZOOM.MIN, Math.min(FIT.MAX_ZOOM, ZOOM.MAX, fit));
 
-  state.zoom = fitZoom;
+  state.zoom = fit;
   updateZoom();
   resetPanOffset();
+  centerStageScroll(stage);
+}
+
+/** Center the stage's scroll position on the label */
+function centerStageScroll(stage) {
+  if (!stage) return;
+  const center = () => {
+    stage.scrollLeft = Math.max(0, (stage.scrollWidth - stage.clientWidth) / 2);
+    stage.scrollTop = Math.max(0, (stage.scrollHeight - stage.clientHeight) / 2);
+  };
+  center();
+  // Run again once the resized canvas has been laid out
+  requestAnimationFrame(center);
+}
+
+/** Fit the label to the stage (on load, label size changes and "Fit") */
+function fitLabelToStage() {
+  zoomToFit();
 }
 
 /**
- * Zoom to fit only if current label doesn't fit at 100% zoom
- * Preserves zoom if label already fits, adjusts if too large
+ * Called when the label size changes: always fit (kept for existing callers)
  */
 function zoomToFitIfNeeded() {
-  // Get the canvas area container (parent of canvas-container)
-  const canvasArea = $('#canvas-container')?.parentElement;
-  if (!canvasArea) return;
+  zoomToFit();
+}
 
-  // Get available space (with some padding)
-  const padding = 48;
-  const availableWidth = canvasArea.clientWidth - padding * 2;
-  const availableHeight = canvasArea.clientHeight - padding * 2;
+// =============================================================================
+// AUTOSAVE
+// =============================================================================
 
-  // Get label dimensions in pixels
-  const dims = state.renderer.getDimensions();
-  if (!dims.width || !dims.height) return;
+const AUTOSAVE_KEY = 'phomymo_autosave';
+const AUTOSAVE_DELAY_MS = 600;
+const AUTOSAVE_MAX_IMAGE_CHARS = 2 * 1024 * 1024; // ~2MB data URL
+let autosaveTimer = null;
+let autosaveReady = false; // false until the restore check on load has run
 
-  // Check if label fits at 100% zoom
-  const fitsAt100 = dims.width <= availableWidth && dims.height <= availableHeight;
+/** Queue a save of the working label (debounced) */
+function scheduleAutosave() {
+  if (!autosaveReady) return;
+  clearTimeout(autosaveTimer);
+  autosaveTimer = setTimeout(writeAutosave, AUTOSAVE_DELAY_MS);
+}
 
-  if (fitsAt100) {
-    // Label fits at 100%, reset to default zoom
-    state.zoom = 1;
-    updateZoom();
-    resetPanOffset();
-  } else {
-    // Label too large, zoom to fit
-    zoomToFit();
+/** Write the working label to localStorage now */
+function writeAutosave() {
+  clearTimeout(autosaveTimer);
+  const snapshot = {
+    v: 1,
+    savedAt: Date.now(),
+    elements: state.elements,
+    labelSize: state.labelSize,
+    templateData: state.templateData,
+    multiLabel: state.multiLabel,
+    currentDesignName: state.currentDesignName,
+  };
+  const write = (data) => localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(data));
+  try {
+    write(snapshot);
+  } catch (e) {
+    // Most likely the storage quota: retry without the biggest images
+    try {
+      const elements = state.elements.filter(el =>
+        !(el.type === 'image' && (el.imageData?.length || 0) > AUTOSAVE_MAX_IMAGE_CHARS));
+      write({ ...snapshot, elements, droppedImages: state.elements.length - elements.length });
+    } catch (e2) {
+      console.warn('Autosave skipped:', e2?.message || e2);
+    }
   }
+}
+
+/** Read the last autosave, or null */
+function readAutosave() {
+  try {
+    const raw = localStorage.getItem(AUTOSAVE_KEY);
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    if (!data || !Array.isArray(data.elements)) return null;
+    return data;
+  } catch (e) {
+    console.warn('Ignoring unreadable autosave:', e?.message || e);
+    return null;
+  }
+}
+
+/** Clear the canvas to an empty label of the current size */
+function startNewLabel() {
+  saveHistory();
+  state.elements = [];
+  state.selectedIds = [];
+  state.templateData = [];
+  state.selectedRecords = [];
+  state.currentDesignName = null;
+  if (state.multiLabel.enabled) exitMultiLabelMode();
+  state.renderer.clearCache();
+  resetHistory();
+  updateMobileLabelName();
+  updateToolbarState();
+  updatePropertiesPanel();
+  detectTemplateFields();
+  updateTemplateDataTable();
+  render();
+  setStatus('Ready');
+  writeAutosave();
+}
+
+/**
+ * On load: bring back the last working label, with a "Start new" escape.
+ * Must run after the renderer exists and before autosave is enabled.
+ */
+function restoreAutosave() {
+  const data = readAutosave();
+  autosaveReady = true;
+  if (!data) return false;
+  const hasContent = data.elements.length > 0 || (data.templateData?.length || 0) > 0;
+  if (!hasContent) return false;
+  try {
+    applyDesignData(data, data.currentDesignName || null);
+    setStatus(data.currentDesignName ? `Design: ${data.currentDesignName}` : 'Ready');
+    const note = data.droppedImages
+      ? `Restored your last label (${data.droppedImages} large image${data.droppedImages === 1 ? ' was' : 's were'} too big to keep)`
+      : 'Restored your last label';
+    showToast(note, 'info', 8000, { label: 'Start new', onClick: startNewLabel });
+    return true;
+  } catch (e) {
+    console.error('Autosave restore failed:', e);
+    return false;
+  }
+}
+
+/**
+ * Turn the 1-bit print preview on/off: renderer, both toggle buttons
+ * (classes + aria-pressed), the #preview-chip stage badge and the status.
+ * @param {boolean} on
+ */
+function setPrintPreview(on) {
+  state.ditherPreview = !!on;
+  state.renderer.setDitherPreview(state.ditherPreview);
+  for (const btn of [$('#dither-preview-btn'), $('#mobile-dither-preview-btn')]) {
+    if (!btn) continue;
+    btn.classList.toggle('bg-blue-500', state.ditherPreview);
+    btn.classList.toggle('text-white', state.ditherPreview);
+    btn.classList.toggle('bg-gray-100', !state.ditherPreview);
+    btn.classList.toggle('text-gray-700', !state.ditherPreview);
+    btn.setAttribute('aria-pressed', String(state.ditherPreview));
+  }
+  $('#preview-chip')?.classList.toggle('hidden', !state.ditherPreview);
+  setStatus(state.ditherPreview ? 'Showing exactly what the printer will print' : 'Back to design view');
+  render();
 }
 
 /**
@@ -1265,6 +1545,8 @@ function render() {
     ? evaluateExpressions(state.elements)
     : state.elements;
   state.renderer.renderAll(elementsToRender, state.selectedIds, state.alignmentGuides);
+  // Every content change ends in a render: autosave rides on it (debounced)
+  scheduleAutosave();
 }
 
 /**
@@ -1315,12 +1597,13 @@ function updateTemplateIndicator() {
 
     // Update toolbar label with record count
     if (state.templateData.length > 0) {
-      toolbarLabel.textContent = `Template (${state.templateData.length})`;
+      const n = state.templateData.length;
+      toolbarLabel.textContent = `Data · ${n} row${n === 1 ? '' : 's'}`;
     } else {
       toolbarLabel.textContent = 'Template';
     }
   } else {
-    fieldTags.innerHTML = '<span class="text-purple-400 italic">None</span>';
+    fieldTags.innerHTML = '<span class="text-gray-500">Type {{Name}} in any text, barcode or QR to add a field.</span>';
 
     // Hide toolbar button and template panel
     toolbarBtn.classList.add('hidden');
@@ -1359,6 +1642,21 @@ function updateTemplateIndicator() {
 
   // Update field dropdowns for insert field buttons
   updateFieldDropdowns();
+  updateTemplateButtonsState();
+  scheduleAutosave();
+}
+
+/**
+ * Print/preview/clear only make sense with rows of data: disable them
+ * (desktop and mobile) when there are none.
+ */
+function updateTemplateButtonsState() {
+  const noRows = state.templateData.length === 0;
+  ['#template-quick-print', '#template-print-btn', '#template-preview-btn', '#template-clear-all',
+   '#template-quick-preview', '#mobile-template-print', '#mobile-template-preview', '#preview-print-selected'].forEach(sel => {
+    const btn = $(sel);
+    if (btn) btn.disabled = noRows;
+  });
 }
 
 /**
@@ -1374,8 +1672,9 @@ function toggleTemplatePanel() {
  */
 function escapeHtml(str) {
   const div = document.createElement('div');
-  div.textContent = str;
-  return div.innerHTML;
+  div.textContent = str ?? '';
+  // Also safe inside quoted attributes
+  return div.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 /**
@@ -1501,6 +1800,7 @@ function addTemplateRecord(record = null) {
 function updateTemplateRecord(index, field, value) {
   if (index >= 0 && index < state.templateData.length) {
     state.templateData[index][field] = value;
+    scheduleAutosave();
   }
 }
 
@@ -1570,7 +1870,7 @@ function updateTemplateDataTable() {
     emptyState.classList.remove('hidden');
     tableHeader.classList.add('hidden');
     tableBody.innerHTML = '';
-    recordCount.textContent = '0 records';
+    recordCount.textContent = '0 rows';
     updateTemplateIndicator();
     return;
   }
@@ -1611,7 +1911,7 @@ function updateTemplateDataTable() {
     </tr>
   `).join('');
 
-  recordCount.textContent = `${state.templateData.length} record${state.templateData.length !== 1 ? 's' : ''}`;
+  recordCount.textContent = `${state.templateData.length} row${state.templateData.length !== 1 ? 's' : ''}`;
 
   // Bind event handlers
   bindTemplateTableEvents();
@@ -1670,7 +1970,7 @@ function handleCSVFileImport(file) {
   // Validate file at function boundary
   const validation = validateCSVFile(file);
   if (!validation.valid) {
-    setStatus(validation.error);
+    showToast(validation.error, 'error');
     return;
   }
 
@@ -1679,7 +1979,7 @@ function handleCSVFileImport(file) {
     importCSVData(evt.target.result);
   };
   reader.onerror = () => {
-    setStatus('Failed to read CSV file');
+    reportError("Couldn't read that CSV file. Try saving it again as CSV (UTF-8).", reader.error);
   };
   reader.readAsText(file);
 }
@@ -1695,9 +1995,14 @@ function importCSVData(csvString) {
   }
 
   if (result.records.length === 0) {
-    setStatus('No data found in CSV');
+    showToast('That CSV has no rows. The first line should be column names, then one line per label.', 'warning', 6000);
     return;
   }
+
+  // Fields with no matching column (exact or case-insensitive)
+  const csvColumns = Object.keys(result.records[0] || {});
+  const lowerColumns = csvColumns.map(c => c.toLowerCase());
+  const unmatched = state.templateFields.filter(f => !lowerColumns.includes(f.toLowerCase()));
 
   // Map CSV columns to template fields
   const mappedRecords = result.records.map(csvRecord => {
@@ -1720,7 +2025,14 @@ function importCSVData(csvString) {
   state.templateData = mappedRecords;
   state.selectedRecords = mappedRecords.map((_, i) => i);
   updateTemplateDataTable();
-  setStatus(`Imported ${mappedRecords.length} records`);
+  const n = mappedRecords.length;
+  const imported = `Imported ${n} row${n === 1 ? '' : 's'}.`;
+  if (unmatched.length > 0) {
+    const missing = unmatched.map(f => `{{${f}}}`).join(', ');
+    showToast(`${imported} No column for ${missing}. Your CSV has: ${csvColumns.join(', ')}.`, 'warning', 9000);
+  } else {
+    showToast(imported, 'success');
+  }
 }
 
 /**
@@ -1744,7 +2056,7 @@ function hideTemplateDataDialog() {
  */
 function showPreviewDialog() {
   if (state.templateData.length === 0) {
-    setStatus('No data to preview - add records first');
+    showToast('Add at least one row of data to preview labels.', 'warning');
     return;
   }
 
@@ -1886,15 +2198,16 @@ async function handleBatchPrint() {
     : state.templateData.map((_, i) => i);
 
   if (recordsToPrint.length === 0) {
-    showToast('No records selected to print', 'warning');
+    showToast('No rows selected. Tick the rows you want to print.', 'warning');
     return;
   }
 
   if (!tryBeginPrint()) return;
 
-  const btn = $('#template-print-btn');
-  const originalText = btn.textContent;
   const { density, feed, printerModel } = state.printSettings;
+  const batchButtons = ['#template-print-btn', '#template-quick-print', '#preview-print-selected', '#mobile-template-print']
+    .map(sel => $(sel)).filter(Boolean);
+  let printedRows = 0;
 
   // Calculate total prints based on multi-label mode
   const isMultiLabel = state.multiLabel.enabled;
@@ -1909,30 +2222,29 @@ async function handleBatchPrint() {
     : totalRecords;
 
   try {
-    btn.disabled = true;
+    batchButtons.forEach(b => { b.disabled = true; });
 
     // Ensure connected
     if (!state.transport || !state.transport.isConnected()) {
+      const dataDialogWasOpen = !$('#template-data-dialog')?.classList.contains('hidden');
       hideTemplateDataDialog();
-      setStatus('Connecting...');
-      await handleConnect();
-
-      if (!state.transport || !state.transport.isConnected()) {
-        throw new Error('Please connect to printer first');
+      if (!(await ensureConnected())) {
+        setStatus('Printer not connected. Press Connect, choose your printer, then print again.', { error: true });
+        return;
       }
-      showTemplateDataDialog();
+      if (dataDialogWasOpen) showTemplateDataDialog();
     }
 
     // Show progress modal
     const labelText = isMultiLabel && !cloneMode
-      ? `Printing ${totalRows} Row${totalRows !== 1 ? 's' : ''} (${totalRecords} labels)`
-      : `Printing ${totalRecords} Label${totalRecords !== 1 ? 's' : ''}`;
+      ? `Printing ${totalRows} row${totalRows !== 1 ? 's' : ''} (${totalRecords} labels)`
+      : `Printing ${totalRecords} label${totalRecords !== 1 ? 's' : ''}`;
     showPrintProgress(labelText, totalRows);
 
     for (let rowIndex = 0; rowIndex < totalRows; rowIndex++) {
       // Check for cancellation
       if (isPrintCancelled()) {
-        showToast(`Printing cancelled after ${rowIndex} row${rowIndex !== 1 ? 's' : ''}`, 'warning');
+        showToast(`Stopped after ${rowIndex} of ${totalRows}.`, 'warning');
         break;
       }
 
@@ -1952,16 +2264,14 @@ async function handleBatchPrint() {
         }
         substitutedElements = substituteFieldsByZone(state.elements, rowRecords, labelsAcross);
 
-        updatePrintProgress(rowIndex + 1, totalRows, `Printing row ${rowIndex + 1}...`);
-        btn.textContent = `Printing row ${rowIndex + 1}/${totalRows}...`;
+        updatePrintProgress(rowIndex + 1, totalRows, `Printing row ${rowIndex + 1}…`);
       } else {
         // Clone mode ON or single-label: Same data for all zones
         const recordIndex = recordsToPrint[rowIndex];
         const record = state.templateData[recordIndex];
         substitutedElements = substituteFields(state.elements, record);
 
-        updatePrintProgress(rowIndex + 1, totalRows, `Printing label ${rowIndex + 1}...`);
-        btn.textContent = `Printing ${rowIndex + 1}/${totalRows}...`;
+        updatePrintProgress(rowIndex + 1, totalRows, `Printing label ${rowIndex + 1}…`);
       }
 
       // Evaluate instant expressions (date/time, etc.)
@@ -1989,34 +2299,39 @@ async function handleBatchPrint() {
         feed,
         continuous: !!(state.labelSize?.continuous),
         onProgress: (progress) => {
-          updatePrintProgress(rowIndex + 1, totalRows, `Sending data... ${progress}%`);
+          updatePrintProgress(rowIndex + 1, totalRows, `Sending… ${progress}%`, progress);
         },
       });
+      printedRows++;
 
       // Delay between prints
       if (rowIndex < totalRows - 1 && !isPrintCancelled()) {
-        updatePrintProgress(rowIndex + 1, totalRows, 'Waiting...');
+        updatePrintProgress(rowIndex + 1, totalRows, 'Next label…', 100);
         await new Promise(r => setTimeout(r, 500));
       }
     }
 
     if (!isPrintCancelled()) {
-      const successMsg = isMultiLabel && !cloneMode
-        ? `Printed ${totalRows} row${totalRows !== 1 ? 's' : ''} (${totalRecords} labels)!`
-        : `Printed ${totalRecords} label${totalRecords !== 1 ? 's' : ''}!`;
-      showToast(successMsg, 'success');
-      setStatus(successMsg);
+      setStatus('Ready');
+      if (isMultiLabel && !cloneMode) {
+        showToast(`Printed ${totalRows} row${totalRows !== 1 ? 's' : ''} (${totalRecords} labels)`, 'success');
+      } else {
+        announcePrinted(totalRecords);
+      }
     }
-    btn.textContent = originalText;
 
   } catch (error) {
     logError(error, 'handleBatchPrint');
-    setStatus(error.message || 'Print failed');
-    btn.textContent = originalText;
+    const detail = error?.message || 'Unknown error';
+    const msg = printedRows > 0
+      ? `Printing stopped after ${printedRows} of ${totalRows}. ${detail}`
+      : `Print failed. ${detail}`;
+    setStatus(msg, { error: true });
+    showToast(msg, 'error');
   } finally {
-    btn.disabled = false;
     hidePrintProgress();
     endPrint();
+    updateTemplateButtonsState();
   }
 }
 
@@ -2028,28 +2343,26 @@ async function handlePrintSinglePreview() {
   const record = state.templateData[recordIndex];
 
   if (!record) {
-    setStatus('No record to print');
+    showToast('Add at least one row of data to preview labels.', 'warning');
     return;
   }
 
   if (!tryBeginPrint()) return;
 
   const btn = $('#full-preview-print');
-  const originalText = btn.textContent;
+  const originalText = getButtonLabel(btn);
   const { density, feed, printerModel } = state.printSettings;
 
   try {
     btn.disabled = true;
-    btn.textContent = 'Printing...';
+    setButtonLabel(btn, 'Printing…');
 
     // Ensure connected
     if (!state.transport || !state.transport.isConnected()) {
       hideFullPreview();
-      setStatus('Connecting...');
-      await handleConnect();
-
-      if (!state.transport || !state.transport.isConnected()) {
-        throw new Error('Please connect to printer first');
+      if (!(await ensureConnected())) {
+        setStatus('Printer not connected. Press Connect, choose your printer, then print again.', { error: true });
+        return;
       }
     }
 
@@ -2079,18 +2392,20 @@ async function handlePrintSinglePreview() {
       feed,
       continuous: !!(state.labelSize?.continuous),
       onProgress: (progress) => {
-        btn.textContent = `Printing... ${progress}%`;
+        setButtonLabel(btn, `Printing… ${progress}%`);
       },
     });
 
-    setStatus('Label printed!');
-    btn.textContent = originalText;
+    setStatus('Ready');
+    announcePrinted(1);
 
   } catch (error) {
     logError(error, 'handlePrintSinglePreview');
-    setStatus(error.message || 'Print failed');
-    btn.textContent = originalText;
+    const msg = `Print failed. ${error?.message || 'Unknown error'}`;
+    setStatus(msg, { error: true });
+    showToast(msg, 'error');
   } finally {
+    setButtonLabel(btn, originalText);
     btn.disabled = false;
     endPrint();
   }
@@ -2269,8 +2584,10 @@ function stopInlineEdit(save = true) {
   const editor = $('#inline-text-editor');
 
   if (save) {
-    // Save the final text
-    modifyElement(state.editingTextId, { text: editor.value });
+    // Nothing to write: the editor's input listener already committed every
+    // keystroke. Writing editor.value here would clobber edits made elsewhere
+    // (e.g. in the inspector) after the editor lost focus - the editor's value
+    // is stale by then.
   } else {
     // Revert to original text
     modifyElement(state.editingTextId, { text: state.editingOriginalText });
@@ -2602,7 +2919,7 @@ function updateQRPanel(element) {
 
   if (!editingRaw) dataInput.value = element.qrData || '';
   const isText = content.type === 'text';
-  $('#qr-data-label').textContent = isText ? 'Text' : 'Payload';
+  $('#qr-data-label').textContent = isText ? 'Text' : 'Encoded text';
   dataInput.rows = qrPanel.rawMode ? 5 : (isText ? 3 : 2);
   $('#qr-type-picker').classList.toggle('hidden', qrPanel.rawMode);
   $('#qr-content-form').classList.toggle('hidden', qrPanel.rawMode || isText);
@@ -2629,11 +2946,11 @@ function updateQRPanel(element) {
     btn.classList.toggle('ring-blue-400', forced);
     btn.classList.toggle('text-blue-700', forced);
   });
-  $('#qr-module-style').value = opts.moduleStyle;
-  $('#qr-eye-style').value = opts.eyeStyle;
-  if (document.activeElement !== $('#qr-quiet-zone')) $('#qr-quiet-zone').value = opts.quietZone;
-  $('#qr-min-version').value = String(opts.minVersion);
-  $('#qr-mask').value = String(opts.mask);
+  setFieldValue('#qr-module-style', opts.moduleStyle);
+  setFieldValue('#qr-eye-style', opts.eyeStyle);
+  setFieldValue('#qr-quiet-zone', opts.quietZone);
+  setFieldValue('#qr-min-version', String(opts.minVersion));
+  setFieldValue('#qr-mask', String(opts.mask));
   $('#qr-snap').checked = opts.snap;
   $('#qr-invert').checked = opts.invert;
   const logoType = opts.logo ? opts.logo.type : 'none';
@@ -2646,9 +2963,9 @@ function updateQRPanel(element) {
   $('#qr-logo-options').classList.toggle('hidden', !opts.logo);
   $('#qr-logo-text').classList.toggle('hidden', logoType !== 'text');
   if (logoType === 'text' && document.activeElement !== $('#qr-logo-text')) {
-    $('#qr-logo-text').value = opts.logo.text;
+    setFieldValue('#qr-logo-text', opts.logo.text);
   }
-  $('#qr-logo-size').value = opts.logoSize;
+  setFieldValue('#qr-logo-size', opts.logoSize);
   $('#qr-logo-size-value').textContent = `${opts.logoSize}%`;
   $('#qr-logo-auto-ecc').checked = opts.logoAutoEcc;
 
@@ -2668,6 +2985,15 @@ function updateQRInfoStrip(element) {
     badge.title = title;
     badge.setAttribute('aria-label', `Scannability: ${label}. ${title}`);
   };
+
+  // "Make it scannable" only when there's a size that fixes it
+  const fixBtn = $('#qr-fix-size');
+  if (fixBtn) {
+    const level = info.ok ? info.rating?.level : null;
+    const show = (level === 'bad' || level === 'risky') && Number.isFinite(info.fixMm);
+    fixBtn.classList.toggle('hidden', !show);
+    if (show) fixBtn.title = `Resize the code to ${info.fixMm.toFixed(1)} mm (as large as the label allows)`;
+  }
 
   if (!info.ok) {
     summary.textContent = info.error || 'Cannot encode';
@@ -2698,7 +3024,7 @@ function applyQRContent(element, content) {
   const qrData = buildPayload(content.type, content.fields);
   rememberQRFields(element.id, content);
   const result = validateQRData(qrData);
-  if (!result.valid && qrData.length > 0) setStatus(result.error);
+  if (!result.valid && qrData.length > 0) showToast(result.error, 'error');
   modifyElement(element.id, { qrContent: content, qrData });
 }
 
@@ -2745,8 +3071,49 @@ function readQRLogoFile(file) {
 /**
  * Wire up the desktop QR panel (called once from init)
  */
+/**
+ * "Make it scannable": grow the selected QR code to the size its hint asks
+ * for, clamped to the label, keeping it centered where it was.
+ */
+function fixSelectedQRSize() {
+  const el = getSelected();
+  if (!el || el.type !== 'qr') return;
+  const info = getQRInfo(el);
+  if (!info.ok || !Number.isFinite(info.fixMm)) return;
+  const dims = state.renderer.getSingleLabelDimensions();
+  const maxSize = Math.floor(Math.min(dims.width, dims.height));
+  const want = Math.ceil(info.fixMm * 8);
+  const size = Math.max(16, Math.min(want, maxSize));
+  const cx = el.x + el.width / 2;
+  const cy = el.y + el.height / 2;
+  const x = Math.max(0, Math.min(dims.width - size, Math.round(cx - size / 2)));
+  const y = Math.max(0, Math.min(dims.height - size, Math.round(cy - size / 2)));
+  saveHistory();
+  modifyElement(el.id, { width: size, height: size, x, y });
+  const after = getQRInfo(getSelected());
+  if (size < want && after.ok && (after.rating.level === 'bad' || after.rating.level === 'risky')) {
+    showToast('This label is too small for this much data. Shorten the content or use a bigger label.', 'warning', 7000);
+  } else {
+    showToast(`QR code resized to ${(size / 8).toFixed(1)} mm`, 'success');
+  }
+}
+
+const QR_ADVANCED_KEY = 'phomymo_qr_adv';
+
+/** Remember whether the QR "Advanced" disclosure is open */
+function initQRAdvancedDisclosure() {
+  const details = $('#qr-advanced');
+  if (!details || details.tagName !== 'DETAILS') return;
+  if (safeStorageGet(QR_ADVANCED_KEY) === '1') details.open = true;
+  details.addEventListener('toggle', () => {
+    safeStorageSet(QR_ADVANCED_KEY, details.open ? '1' : '0');
+  });
+}
+
 function setupQRPanelHandlers() {
   initQRPanel();
+  initQRAdvancedDisclosure();
+  $('#qr-fix-size')?.addEventListener('click', fixSelectedQRSize);
 
   // Content type picker
   $('#qr-type-picker').addEventListener('click', (e) => {
@@ -2863,7 +3230,7 @@ function setupQRPanelHandlers() {
     if (!file) return;
     const check = validateImageFile(file, 5);
     if (!check.valid || file.type === 'application/pdf') {
-      setStatus(check.error || 'Use an image file for the logo');
+      showToast(check.error || 'Use an image file for the logo.', 'error');
       return;
     }
     try {
@@ -2871,7 +3238,7 @@ function setupQRPanelHandlers() {
       applyQROptions({ logo: { type: 'image', data } });
       setStatus(normalizeQROptions(getSelected()?.qrOptions).logoAutoEcc ? 'QR logo added (ECC raised to H)' : 'QR logo added');
     } catch (err) {
-      setStatus(err.message);
+      reportError(err.message || "Couldn't use that image as a logo.", err);
     }
   });
 }
@@ -2905,11 +3272,11 @@ function updatePropertiesPanel() {
   $('#props-content').classList.remove('hidden');
 
   // Update common properties
-  $('#prop-x').value = Math.round(element.x);
-  $('#prop-y').value = Math.round(element.y);
-  $('#prop-width').value = Math.round(element.width);
-  $('#prop-height').value = Math.round(element.height);
-  $('#prop-rotation').value = Math.round(element.rotation || 0);
+  setFieldValue('#prop-x', Math.round(element.x));
+  setFieldValue('#prop-y', Math.round(element.y));
+  setFieldValue('#prop-width', Math.round(element.width));
+  setFieldValue('#prop-height', Math.round(element.height));
+  setFieldValue('#prop-rotation', Math.round(element.rotation || 0));
 
   // Update layer number (1-indexed for display, position in array determines z-order)
   const layerIndex = state.elements.findIndex(el => el.id === element.id);
@@ -2927,31 +3294,37 @@ function updatePropertiesPanel() {
   switch (element.type) {
     case 'text':
       $('#props-text').classList.remove('hidden');
-      $('#prop-text-content').value = element.text || '';
-      $('#prop-font-family').value = element.fontFamily || 'Inter, sans-serif';
-      $('#prop-font-size').value = element.fontSize || 24;
+      setFieldValue('#prop-text-content', element.text || '');
+      setFieldValue('#prop-font-family', element.fontFamily || 'Inter, sans-serif');
+      setFieldValue('#prop-font-size', element.fontSize || 24);
       $('#prop-no-wrap').checked = element.noWrap || false;
       $('#prop-clip-overflow').checked = element.clipOverflow || false;
       $('#prop-auto-scale').checked = element.autoScale || false;
       // Update horizontal alignment buttons
       $$('.align-btn').forEach(btn => {
         btn.classList.toggle('bg-gray-100', btn.dataset.align === element.align);
+        setAriaChecked(btn, btn.dataset.align === (element.align || 'left'));
       });
       // Update vertical alignment buttons
       const vAlign = element.verticalAlign || 'middle';
       $$('.valign-btn').forEach(btn => {
         btn.classList.toggle('bg-gray-100', btn.dataset.valign === vAlign);
+        setAriaChecked(btn, btn.dataset.valign === vAlign);
       });
       // Update style buttons
       $('#style-bold').classList.toggle('bg-gray-200', element.fontWeight === 'bold');
       $('#style-italic').classList.toggle('bg-gray-200', element.fontStyle === 'italic');
       $('#style-underline').classList.toggle('bg-gray-200', element.textDecoration === 'underline');
+      $('#style-bold')?.setAttribute('aria-pressed', String(element.fontWeight === 'bold'));
+      $('#style-italic')?.setAttribute('aria-pressed', String(element.fontStyle === 'italic'));
+      $('#style-underline')?.setAttribute('aria-pressed', String(element.textDecoration === 'underline'));
       // Update text color buttons
       const colorValue = element.color || 'black';
       $$('.color-btn').forEach(btn => {
         btn.classList.toggle('bg-gray-100', btn.dataset.color === colorValue);
         btn.classList.toggle('ring-2', btn.dataset.color === colorValue);
         btn.classList.toggle('ring-blue-400', btn.dataset.color === colorValue);
+        setAriaChecked(btn, btn.dataset.color === colorValue);
       });
       // Update background buttons
       const bgValue = element.background || 'transparent';
@@ -2959,6 +3332,7 @@ function updatePropertiesPanel() {
         btn.classList.toggle('bg-gray-100', btn.dataset.bg === bgValue);
         btn.classList.toggle('ring-2', btn.dataset.bg === bgValue);
         btn.classList.toggle('ring-blue-400', btn.dataset.bg === bgValue);
+        setAriaChecked(btn, btn.dataset.bg === bgValue);
       });
       break;
 
@@ -2968,22 +3342,23 @@ function updatePropertiesPanel() {
       const scaleW = (element.width / element.naturalWidth) * 100;
       const scaleH = (element.height / element.naturalHeight) * 100;
       const currentScale = Math.round(Math.max(scaleW, scaleH));
-      $('#prop-image-scale').value = currentScale;
-      $('#prop-image-scale-input').value = currentScale;
+      setFieldValue('#prop-image-scale', currentScale);
+      setFieldValue('#prop-image-scale-input', currentScale);
       $('#prop-image-lock-ratio').checked = element.lockAspectRatio !== false;
-      $('#prop-image-dither').value = element.dither || 'floyd-steinberg';
-      $('#prop-image-brightness').value = element.brightness || 0;
-      $('#prop-image-brightness-input').value = element.brightness || 0;
-      $('#prop-image-contrast').value = element.contrast || 0;
-      $('#prop-image-contrast-input').value = element.contrast || 0;
+      setFieldValue('#prop-image-dither', element.dither || 'floyd-steinberg');
+      setFieldValue('#prop-image-brightness', element.brightness || 0);
+      setFieldValue('#prop-image-brightness-input', element.brightness || 0);
+      setFieldValue('#prop-image-contrast', element.contrast || 0);
+      setFieldValue('#prop-image-contrast-input', element.contrast || 0);
       break;
 
     case 'barcode':
       $('#props-barcode').classList.remove('hidden');
-      $('#prop-barcode-data').value = element.barcodeData || '';
-      $('#prop-barcode-format').value = element.barcodeFormat || 'CODE128';
+      setFieldValue('#prop-barcode-data', element.barcodeData || '');
+      showBarcodeValidation($('#prop-barcode-data'), element.barcodeFormat || 'CODE128');
+      setFieldValue('#prop-barcode-format', element.barcodeFormat || 'CODE128');
       $('#prop-barcode-showtext').checked = element.showText !== false;
-      $('#prop-barcode-fontsize').value = element.textFontSize || 12;
+      setFieldValue('#prop-barcode-fontsize', element.textFontSize || 12);
       $('#prop-barcode-bold').checked = element.textBold || false;
       $('#barcode-text-options')?.classList.toggle('hidden', element.showText === false);
       break;
@@ -2995,9 +3370,9 @@ function updatePropertiesPanel() {
 
     case 'shape':
       $('#props-shape').classList.remove('hidden');
-      $('#prop-shape-type').value = element.shapeType || 'rectangle';
-      $('#prop-stroke-width').value = element.strokeWidth || 2;
-      $('#prop-corner-radius').value = element.cornerRadius || 0;
+      setFieldValue('#prop-shape-type', element.shapeType || 'rectangle');
+      setFieldValue('#prop-stroke-width', element.strokeWidth || 2);
+      setFieldValue('#prop-corner-radius', element.cornerRadius || 0);
       // Show/hide corner radius based on shape type
       const showCornerRadius = element.shapeType === 'rectangle';
       $('#prop-corner-radius-group').classList.toggle('hidden', !showCornerRadius);
@@ -3006,13 +3381,14 @@ function updatePropertiesPanel() {
       if (fillValue === 'dither-light') fillValue = 'dither-25';
       if (fillValue === 'dither-medium') fillValue = 'dither-50';
       if (fillValue === 'dither-dark') fillValue = 'dither-75';
-      $('#shape-fill').value = fillValue;
+      setFieldValue('#shape-fill', fillValue);
       // Update stroke buttons
       const strokeValue = element.stroke || 'none';
       $$('.stroke-btn').forEach(btn => {
         btn.classList.toggle('bg-gray-100', btn.dataset.stroke === strokeValue);
         btn.classList.toggle('ring-2', btn.dataset.stroke === strokeValue);
         btn.classList.toggle('ring-blue-400', btn.dataset.stroke === strokeValue);
+        setAriaChecked(btn, btn.dataset.stroke === strokeValue);
       });
       break;
   }
@@ -3041,6 +3417,11 @@ function handleLabelSizeChange() {
     $('#custom-height').disabled = false;
     $('#custom-size-x').classList.remove('hidden');
     $('#custom-height').classList.remove('hidden');
+    // Start from the current size so editing one side doesn't trip the
+    // range check on an empty other side
+    if ($('#custom-width').value === '') $('#custom-width').value = state.labelSize.width;
+    if ($('#custom-height').value === '') $('#custom-height').value = state.labelSize.height;
+    checkCustomSizeInputs($('#custom-width'), $('#custom-height'), false);
     const w = validateLabelWidth($('#custom-width').value);
     const h = validateLabelHeight($('#custom-height').value);
     state.labelSize = { width: w, height: h, round: false, continuous: false };
@@ -3068,9 +3449,40 @@ function handleLabelSizeChange() {
 }
 
 /**
+ * Range check for the custom W/H inputs. Shows #custom-size-error and
+ * returns false when a value is out of range (the label is left unchanged).
+ */
+function checkCustomSizeInputs(widthInput, heightInput, isRound) {
+  const errorId = 'custom-size-error';
+  const checks = [[widthInput, 'Width', LABEL.MIN_WIDTH, LABEL.MAX_WIDTH]];
+  if (!isRound) checks.push([heightInput, 'Height', LABEL.MIN_HEIGHT, LABEL.MAX_HEIGHT]);
+  for (const [input, name, min, max] of checks) {
+    if (!input) continue;
+    const v = Number(input.value);
+    if (input.value === '' || !Number.isFinite(v) || v < min || v > max) {
+      const message = `${isRound ? 'Diameter' : name} must be ${min}–${max} mm`;
+      const errEl = document.getElementById(errorId);
+      if (errEl) {
+        errEl.textContent = message;
+        errEl.classList.remove('hidden');
+      }
+      // The desktop error line isn't visible in the mobile layout
+      if (state.mobile?.isMobile) showToast(message, 'error');
+      [widthInput, heightInput].forEach(i => i?.removeAttribute('aria-invalid'));
+      input.setAttribute('aria-invalid', 'true');
+      return false;
+    }
+  }
+  document.getElementById(errorId)?.classList.add('hidden');
+  [widthInput, heightInput].forEach(i => i?.removeAttribute('aria-invalid'));
+  return true;
+}
+
+/**
  * Handle custom size input
  */
 function handleCustomSizeChange() {
+  if (!checkCustomSizeInputs($('#custom-width'), $('#custom-height'), $('#custom-round').checked)) return;
   const w = validateLabelWidth($('#custom-width').value);
   const isRound = $('#custom-round').checked;
   const isContinuous = !isRound && !!$('#custom-continuous')?.checked;
@@ -3191,8 +3603,10 @@ function applyMultiLabelConfig() {
   hideMultiLabelModal();
   updatePrintSize();
   render();
+  fitLabelToStage();
+  scheduleAutosave();
 
-  showToast(`Multi-label: ${labelsAcross} × ${labelWidth}×${labelHeight}mm`, 'success');
+  showToast(`${labelsAcross} labels across, each ${labelWidth} × ${labelHeight} mm`, 'success');
 }
 
 /**
@@ -3225,6 +3639,8 @@ function exitMultiLabelMode() {
 
   updatePrintSize();
   render();
+  fitLabelToStage();
+  scheduleAutosave();
 }
 
 /**
@@ -3234,7 +3650,7 @@ function updateZoneToolbar() {
   const { labelWidth, labelHeight, labelsAcross, cloneMode } = state.multiLabel;
 
   // Update config summary
-  $('#zone-config-summary').textContent = `${labelsAcross} × ${labelWidth}×${labelHeight}mm`;
+  $('#zone-config-summary').textContent = `${labelsAcross} labels across, each ${labelWidth} × ${labelHeight} mm`;
 
   // Update clone mode checkbox
   $('#zone-clone-mode').checked = cloneMode;
@@ -3279,7 +3695,7 @@ function cloneToAllZones() {
     state.multiLabel.labelsAcross
   );
   render();
-  showToast('Cloned to all zones', 'success');
+  showToast('Copied to all labels', 'success');
 }
 
 /**
@@ -5032,6 +5448,7 @@ function addTextElement() {
     height: 40,
     zone: state.activeZone,
   });
+  avoidExactOverlap(element);
   state.elements.push(element);
   autoCloneIfEnabled();
   selectElement(element.id);
@@ -5042,13 +5459,34 @@ function addTextElement() {
 }
 
 /**
+ * A new element dropped exactly on top of an existing one is invisible as
+ * "new": nudge it +16/+16 dots (clamped to the label) until it sits apart.
+ * @param {object} element - mutated in place
+ */
+function avoidExactOverlap(element) {
+  const dims = state.renderer.getSingleLabelDimensions();
+  const zone = element.zone ?? 0;
+  const taken = (x, y) => state.elements.some(el =>
+    (el.zone ?? 0) === zone && Math.round(el.x) === Math.round(x) && Math.round(el.y) === Math.round(y));
+  const maxX = Math.max(0, dims.width - element.width);
+  const maxY = Math.max(0, dims.height - element.height);
+  for (let i = 0; i < 12 && taken(element.x, element.y); i++) {
+    const nx = Math.min(maxX, element.x + 16);
+    const ny = Math.min(maxY, element.y + 16);
+    if (nx === element.x && ny === element.y) break; // pinned at the edge
+    element.x = nx;
+    element.y = ny;
+  }
+}
+
+/**
  * Add a new image element
  */
 async function addImageElement(file) {
   // Validate file at function boundary
   const validation = validateImageFile(file);
   if (!validation.valid) {
-    setStatus(validation.error);
+    showToast(validation.error, 'error');
     return;
   }
 
@@ -5079,13 +5517,16 @@ async function addImageElement(file) {
     });
 
     saveHistory();
+    avoidExactOverlap(element);
     state.elements.push(element);
     autoCloneIfEnabled();
     selectElement(element.id);
     setStatus(scale < 1 ? `Image scaled to ${Math.round(scale * 100)}%` : (isPDF ? 'PDF imported as image' : 'Image added'));
   } catch (e) {
     logError(e, 'addImageElement');
-    setStatus(file.type === 'application/pdf' ? 'Failed to load PDF' : 'Failed to load image');
+    showToast(file.type === 'application/pdf'
+      ? "Couldn't read that PDF. Try exporting the page as PNG instead."
+      : "Couldn't read that image. Try a PNG or JPG.", 'error');
   }
 }
 
@@ -5102,6 +5543,7 @@ function addBarcodeElement() {
     height: 80,
     zone: state.activeZone,
   });
+  avoidExactOverlap(element);
   state.elements.push(element);
   autoCloneIfEnabled();
   selectElement(element.id);
@@ -5114,7 +5556,10 @@ function addBarcodeElement() {
 function addQRElement() {
   saveHistory();
   const dims = state.renderer.getSingleLabelDimensions();
-  const size = Math.min(dims.width, dims.height) * 0.5;
+  // Half the short side, but at least 12 mm (96 dots) so phones can read it,
+  // and never more than the short side minus 1 mm (8 dots)
+  const short = Math.min(dims.width, dims.height);
+  const size = Math.max(16, Math.min(short - 8, Math.max(Math.round(short * 0.5), 96)));
   const element = createQRElement('https://example.com', {
     x: (dims.width - size) / 2,
     y: (dims.height - size) / 2,
@@ -5122,6 +5567,7 @@ function addQRElement() {
     height: size,
     zone: state.activeZone,
   });
+  avoidExactOverlap(element);
   state.elements.push(element);
   autoCloneIfEnabled();
   selectElement(element.id);
@@ -5144,6 +5590,7 @@ function addShapeElement(shapeType = 'rectangle') {
     strokeWidth: shapeType === 'line' ? 3 : 2,
     zone: state.activeZone,
   });
+  avoidExactOverlap(element);
   state.elements.push(element);
   autoCloneIfEnabled();
   selectElement(element.id);
@@ -5252,12 +5699,15 @@ async function handleConnect(event) {
   }
 
   const btn = $('#connect-btn');
-  const originalText = btn.textContent;
+  const originalText = getButtonLabel(btn) || 'Connect';
 
   try {
+    state.connecting = true;
     btn.disabled = true;
-    btn.textContent = 'Connecting...';
-    setStatus(showAllDevices ? 'Select your printer (showing all devices)' : 'Select printer with signal indicator (📶)');
+    setButtonLabel(btn, 'Connecting…');
+    setStatus(showAllDevices
+      ? 'Choose your printer in the browser pop-up (showing all devices).'
+      : 'Choose your printer in the browser pop-up. Not listed? Turn it on and close the Phomemo phone app.');
 
     const isBLE = state.connectionType === 'ble';
 
@@ -5280,6 +5730,8 @@ async function handleConnect(event) {
     }
 
     updateConnectionStatus(true);
+    setButtonLabel(btn, originalText);
+    watchForDisconnect(state.transport);
 
     // Check device recognition and handle accordingly
     const deviceName = state.transport.getDeviceName?.() || '';
@@ -5306,7 +5758,7 @@ async function handleConnect(event) {
       setStatus(`Connected: ${deviceName} (${modelDesc})`);
     } else {
       // Device not recognized and no saved preference - prompt user
-      setStatus(`Connected: ${deviceName} - Please select printer model`);
+      setStatus(`Connected to ${deviceName}. Choose its model so labels print at the right size.`);
       showPrinterModelPrompt(deviceName);
     }
 
@@ -5342,12 +5794,87 @@ async function handleConnect(event) {
 
   } catch (error) {
     logError(error, 'handleConnect');
-    setStatus(error.message || 'Connection failed');
-    btn.textContent = originalText;
+    const message = friendlyConnectError(error);
+    setStatus(message, { error: true });
+    // A dismissed chooser is a choice, not a failure: no error toast
+    showToast(message, isChooserCancel(error) ? 'info' : 'error');
+    setButtonLabel(btn, originalText);
     updateConnectionStatus(false);
   } finally {
+    state.connecting = false;
     btn.disabled = false;
   }
+}
+
+/** True when a NotFoundError means the user closed the device chooser */
+function isChooserCancel(error) {
+  return error?.name === 'NotFoundError' && /cancel|chooser|no device selected/i.test(error.message || '');
+}
+
+/**
+ * Plain-language text for a connection error. The raw error is logged by
+ * the caller (logError) for debugging.
+ * @param {Error} error
+ * @returns {string}
+ */
+function friendlyConnectError(error) {
+  const msg = error?.message || '';
+  switch (error?.name) {
+    case 'NotFoundError':
+      if (isChooserCancel(error)) return 'No printer selected.';
+      return "That device doesn't look like a Phomemo printer. Choose one named like D30, M110 or P12.";
+    case 'NotAllowedError':
+    case 'SecurityError':
+      return 'Bluetooth access was blocked. Allow Bluetooth for this site in your browser settings, then try again.';
+    case 'NetworkError':
+      // The bridge already words its own failures ("The Phomymo bridge is not running...")
+      if (/bridge/i.test(msg)) return msg;
+      return "Couldn't reach the printer. Make sure it's on, nearby and not connected to your phone, then try again.";
+    case 'InvalidStateError':
+      return 'Bluetooth is off or busy. Turn Bluetooth on, then try again.';
+    case 'NotSupportedError':
+      return "This browser can't talk to the printer. Use Chrome or Edge on a computer or Android phone.";
+    default:
+      break;
+  }
+  if (/^Bluetooth (is )?not supported$/i.test(msg)) return "This browser doesn't support Bluetooth. Use Chrome or Edge, or switch to USB.";
+  if (/^USB is not supported$/i.test(msg)) return "This browser doesn't support USB printing. Use Chrome or Edge, or switch to Bluetooth.";
+  if (/^(Couldn't connect|That device doesn't look)/.test(msg)) return msg; // already plain (ble.js)
+  return "Couldn't connect to the printer. Turn it off and on, then press Connect again.";
+}
+
+/**
+ * Show when the printer drops the link on its own (sleep, out of range,
+ * power off). User-initiated disconnects clear the hook first.
+ * @param {object} transport
+ */
+function watchForDisconnect(transport) {
+  if (!transport || !('onDisconnect' in transport)) return;
+  transport.onDisconnect = () => {
+    // Ignore a stale transport (e.g. the user switched BLE/USB) and link
+    // drops while a connection is still being set up (retries handle those)
+    if (state.transport && state.transport !== transport) return;
+    if (state.connecting) return;
+    updateConnectionStatus(false);
+    setStatus('Printer disconnected');
+    showToast("Printer disconnected. It may have gone to sleep. Press Connect to reconnect.", 'warning', 6000);
+  };
+}
+
+/** Disconnect on purpose: no "printer disconnected" warning */
+async function disconnectPrinter() {
+  const transport = state.transport;
+  if (transport) {
+    transport.onDisconnect = null;
+    try {
+      await transport.disconnect();
+    } catch (e) {
+      console.warn('Disconnect error:', e.message);
+    }
+    state.transport = null;
+  }
+  updateConnectionStatus(false);
+  setStatus('Disconnected');
 }
 
 /**
@@ -5356,7 +5883,7 @@ async function handleConnect(event) {
  */
 function tryBeginPrint() {
   if (state.printInProgress) {
-    setStatus('Printing already in progress...');
+    showToast('Already printing. Wait for it to finish.', 'info');
     return false;
   }
   state.printInProgress = true;
@@ -5367,6 +5894,71 @@ function endPrint() {
   state.printInProgress = false;
 }
 
+/** Idle text for #print-btn: shows the copy count so it is never hidden */
+function getPrintButtonIdleLabel() {
+  const n = state.printSettings.copies || 1;
+  return n > 1 ? `Print ${n}` : 'Print';
+}
+
+let printButtonDoneTimer = null;
+
+/**
+ * Drive #print-btn's progress/success states (styled by .btn-print).
+ * @param {'idle'|'printing'|'done'} mode
+ * @param {number} [percent] - 0-100 while printing
+ */
+function setPrintButtonState(mode, percent = 0) {
+  const btn = $('#print-btn');
+  if (!btn) return;
+  clearTimeout(printButtonDoneTimer);
+  if (mode === 'printing') {
+    const p = Math.max(0, Math.min(100, Math.round(percent)));
+    btn.dataset.state = 'printing';
+    btn.style.setProperty('--p', `${p}%`);
+    btn.setAttribute('aria-busy', 'true');
+    setButtonLabel(btn, `Printing… ${p}%`);
+  } else if (mode === 'done') {
+    btn.dataset.state = 'done';
+    btn.style.removeProperty('--p');
+    btn.removeAttribute('aria-busy');
+    setButtonLabel(btn, 'Printed');
+    printButtonDoneTimer = setTimeout(() => setPrintButtonState('idle'), 1200);
+  } else {
+    delete btn.dataset.state;
+    btn.style.removeProperty('--p');
+    btn.removeAttribute('aria-busy');
+    setButtonLabel(btn, getPrintButtonIdleLabel());
+  }
+}
+
+/**
+ * Toast after a successful print. The very first print ever gets a one-time
+ * note about where designs live.
+ * @param {number} count - labels printed
+ */
+function announcePrinted(count) {
+  if (!safeStorageGet(STORAGE_FIRST_PRINT)) {
+    safeStorageSet(STORAGE_FIRST_PRINT, '1');
+    showToast('Your first label is out. Saved designs stay in this browser; use Export for a file you can keep.', 'success', 7000);
+    return;
+  }
+  showToast(count === 1 ? 'Printed 1 label' : `Printed ${count} labels`, 'success');
+}
+
+const STORAGE_FIRST_PRINT = 'phomymo_first_print_done';
+
+/**
+ * Make sure a printer is connected, connecting first if needed.
+ * handleConnect reports its own failures, so callers just stop on false.
+ * @returns {Promise<boolean>}
+ */
+async function ensureConnected() {
+  if (state.transport?.isConnected()) return true;
+  setStatus('Connecting…');
+  await handleConnect();
+  return !!state.transport?.isConnected();
+}
+
 /**
  * Handle print button click
  */
@@ -5374,22 +5966,18 @@ async function handlePrint() {
   if (!tryBeginPrint()) return;
 
   const btn = $('#print-btn');
-  const originalText = btn.textContent;
   const { density, copies, feed, printerModel } = state.printSettings;
+  let printed = 0;
 
   try {
     btn.disabled = true;
 
-    if (!state.transport || !state.transport.isConnected()) {
-      setStatus('Connecting...');
-      await handleConnect();
-
-      if (!state.transport || !state.transport.isConnected()) {
-        throw new Error('Please connect to printer first');
-      }
+    if (!(await ensureConnected())) {
+      setStatus('Printer not connected. Press Connect, choose your printer, then print again.', { error: true });
+      return;
     }
 
-    btn.textContent = 'Printing...';
+    setPrintButtonState('printing', 0);
 
     // Substitute template fields if template data is loaded
     const elements = state.templateData.length > 0
@@ -5418,7 +6006,7 @@ async function handlePrint() {
     // Print multiple copies if requested
     for (let copy = 1; copy <= copies; copy++) {
       const copyText = copies > 1 ? ` (${copy}/${copies})` : '';
-      setStatus(`Printing${copyText}...`);
+      setStatus(`Printing${copyText}…`);
 
       await print(state.transport, rasterData, {
         isBLE: state.connectionType === 'ble',
@@ -5428,10 +6016,12 @@ async function handlePrint() {
         feed,
         continuous: !!(state.labelSize?.continuous),
         onProgress: (progress) => {
-          btn.textContent = `Printing... ${progress}%`;
-          setStatus(`Printing${copyText}... ${progress}%`);
+          // Overall progress across copies
+          setPrintButtonState('printing', ((copy - 1) + progress / 100) / copies * 100);
+          setStatus(`Printing${copyText}… ${progress}%`);
         },
       });
+      printed++;
 
       // Small delay between copies
       if (copy < copies) {
@@ -5439,15 +6029,22 @@ async function handlePrint() {
       }
     }
 
-    setStatus(copies > 1 ? `Printed ${copies} copies!` : 'Print complete!');
-    btn.textContent = 'Print';
+    setStatus('Ready');
+    setPrintButtonState('done');
+    announcePrinted(printed);
 
   } catch (error) {
     logError(error, 'handlePrint');
-    setStatus(error.message || 'Print failed');
-    btn.textContent = originalText;
+    setPrintButtonState('idle');
+    const detail = error?.message || 'Unknown error';
+    const msg = printed > 0
+      ? `Printing stopped after ${printed} of ${copies}. ${detail}`
+      : `Print failed. ${detail}`;
+    setStatus(msg, { error: true });
+    showToast(msg, 'error');
   } finally {
     btn.disabled = false;
+    if (btn.dataset.state === 'printing') setPrintButtonState('idle');
     endPrint();
   }
 }
@@ -5456,7 +6053,88 @@ async function handlePrint() {
  * Show info dialog
  */
 function showInfoDialog() {
+  populateWelcomeSetup();
   $('#info-dialog').classList.remove('hidden');
+}
+
+/**
+ * Fill the welcome dialog's printer + label size pickers.
+ * Printers mirror #printer-model; sizes are that printer's presets.
+ */
+function populateWelcomeSetup() {
+  const printerSel = $('#welcome-printer');
+  const sizeSel = $('#welcome-size');
+  const source = $('#printer-model');
+  if (!printerSel || !sizeSel || !source) return;
+
+  const current = state.printSettings.printerModel || source.value || 'auto';
+  printerSel.innerHTML = source.innerHTML;
+  printerSel.value = current;
+  if (printerSel.selectedIndex < 0) printerSel.value = 'auto';
+  fillWelcomeSizes();
+}
+
+/** Fill #welcome-size from the printer chosen in #welcome-printer */
+function fillWelcomeSizes() {
+  const printerSel = $('#welcome-printer');
+  const sizeSel = $('#welcome-size');
+  if (!printerSel || !sizeSel) return;
+  const deviceName = state.transport?.getDeviceName?.() || '';
+  const { rectSizes, roundSizes, continuousSizes, defaultKey } = getLabelSizePresets(deviceName, printerSel.value || 'auto');
+  const previous = sizeSel.value;
+  sizeSel.innerHTML = '';
+  const addGroup = (label, sizes, fmt) => {
+    const keys = Object.keys(sizes);
+    if (!keys.length) return;
+    const parent = label ? document.createElement('optgroup') : sizeSel;
+    if (label) parent.label = label;
+    for (const key of keys) {
+      const opt = document.createElement('option');
+      opt.value = key;
+      opt.textContent = fmt(key, sizes[key]);
+      parent.appendChild(opt);
+    }
+    if (label) sizeSel.appendChild(parent);
+  };
+  addGroup('', rectSizes, (k, sz) => `${sz.width} × ${sz.height} mm`);
+  addGroup('Round', roundSizes, (k) => k);
+  addGroup('Continuous', continuousSizes, (k, sz) => `${sz.width} × ${sz.height} mm, continuous`);
+
+  const currentKey = state.labelSize.round
+    ? `${state.labelSize.width}mm Round`
+    : `${state.labelSize.width}x${state.labelSize.height}`;
+  const has = (k) => [...sizeSel.options].some(o => o.value === k);
+  sizeSel.value = has(previous) ? previous : has(currentKey) ? currentKey : defaultKey;
+}
+
+/**
+ * "Start designing": apply the chosen printer (saved like the print
+ * settings dialog does) and label size, then close.
+ */
+function applyWelcomeSetup() {
+  const printerSel = $('#welcome-printer');
+  const sizeSel = $('#welcome-size');
+  if (printerSel && sizeSel && printerSel.options.length) {
+    const model = printerSel.value || 'auto';
+    state.printSettings.printerModel = model;
+    const printerModelSelect = $('#printer-model');
+    if (printerModelSelect) printerModelSelect.value = model;
+    const { copies: _sessionCopies, ...persisted } = state.printSettings;
+    safeStorageSet('phomymo_print_settings', safeJsonStringify(persisted));
+
+    const deviceName = state.transport?.getDeviceName?.() || '';
+    updateLabelSizeDropdown(deviceName, model);
+    updateLengthAdjustButtons();
+
+    const sizeKey = sizeSel.value;
+    const labelSelect = $('#label-size');
+    if (sizeKey && labelSelect && [...labelSelect.options].some(o => o.value === sizeKey)) {
+      labelSelect.value = sizeKey;
+      handleLabelSizeChange();
+      syncMobileLabelSize();
+    }
+  }
+  hideInfoDialog();
 }
 
 /**
@@ -5478,9 +6156,93 @@ function shouldShowInfoOnLoad() {
  * Show save dialog
  */
 function showSaveDialog() {
+  const input = $('#save-name');
   $('#save-dialog').classList.remove('hidden');
-  $('#save-name').value = '';
-  $('#save-name').focus();
+  input.value = state.currentDesignName || '';
+  clearFieldError(input, 'save-name-error');
+  updateSaveNameState();
+  input.focus();
+  input.select();
+}
+
+/**
+ * Show an inline error under a field (p.field-error#errorId). Creates the
+ * <p> if the markup doesn't have it yet.
+ * @param {HTMLElement} input
+ * @param {string} errorId
+ * @param {string} message
+ */
+function showFieldError(input, errorId, message) {
+  if (!input) return;
+  let el = document.getElementById(errorId);
+  if (!el) {
+    el = document.createElement('p');
+    el.id = errorId;
+    el.className = 'field-error hidden';
+    el.setAttribute('role', 'alert');
+    input.insertAdjacentElement('afterend', el);
+  }
+  el.textContent = message;
+  el.classList.remove('hidden');
+  input.setAttribute('aria-invalid', 'true');
+  const described = new Set((input.getAttribute('aria-describedby') || '').split(/s+/).filter(Boolean));
+  described.add(errorId);
+  input.setAttribute('aria-describedby', [...described].join(' '));
+}
+
+/** Clear an inline field error set by showFieldError */
+function clearFieldError(input, errorId) {
+  const el = document.getElementById(errorId);
+  if (el) {
+    el.textContent = '';
+    el.classList.add('hidden');
+  }
+  input?.removeAttribute('aria-invalid');
+}
+
+/**
+ * Validate barcode data for a format and show the reason under the field
+ * (not only a red border). Empty is allowed while typing.
+ * @param {HTMLInputElement} input
+ * @param {string} format
+ */
+function showBarcodeValidation(input, format) {
+  if (!input) return;
+  const result = validateBarcodeData(input.value, format);
+  // {{Field}} / [[expr]] are filled at print time: can't be checked yet
+  const invalid = !result.valid && input.value.length > 0 && !hasTemplateTokens(input.value);
+  input.classList.toggle('border-red-300', invalid);
+  if (invalid) showFieldError(input, 'barcode-data-error', result.error);
+  else clearFieldError(input, 'barcode-data-error');
+}
+
+/**
+ * Save dialog: note when the name would replace an existing design and
+ * relabel the button "Replace".
+ */
+function updateSaveNameState() {
+  const input = $('#save-name');
+  const btn = $('#save-confirm');
+  if (!input || !btn) return;
+  const name = input.value.trim();
+  const exists = !!name && listDesigns().some(d => d.name === name);
+  let note = $('#save-name-note');
+  if (exists) {
+    if (!note) {
+      note = document.createElement('p');
+      note.id = 'save-name-note';
+      note.className = 'text-xs text-gray-600 mt-1';
+      note.setAttribute('aria-live', 'polite');
+      const anchor = document.getElementById('save-name-error') || input;
+      anchor.insertAdjacentElement('afterend', note);
+    }
+    note.textContent = `A design named “${name}” is already saved. Saving replaces it.`;
+    note.classList.remove('hidden');
+  } else if (note) {
+    note.classList.add('hidden');
+    note.textContent = '';
+  }
+  setButtonLabel(btn, exists ? 'Replace' : 'Save');
 }
 
 /**
@@ -5494,11 +6256,20 @@ function hideSaveDialog() {
  * Save current design
  */
 function handleSave() {
-  const nameValidation = validateDesignName($('#save-name').value);
+  const input = $('#save-name');
+  const nameValidation = validateDesignName(input.value);
   if (!nameValidation.valid) {
-    setStatus(nameValidation.error);
+    const raw = (input.value || '').trim();
+    const message = !raw
+      ? 'Give your design a name.'
+      : raw.length > 100
+        ? `Keep the name under 100 characters (it's ${raw.length}).`
+        : 'Names can’t contain < > : " / \\ | ? or *.';
+    showFieldError(input, 'save-name-error', message);
+    input.focus();
     return;
   }
+  clearFieldError(input, 'save-name-error');
   const name = nameValidation.sanitized;
 
   try {
@@ -5529,12 +6300,13 @@ function handleSave() {
     updateMobileLabelName();
 
     const templateInfo = state.templateData.length > 0
-      ? ` (with ${state.templateData.length} data records)`
+      ? ` with ${state.templateData.length} row${state.templateData.length === 1 ? '' : 's'} of data`
       : '';
-    setStatus(`Design "${name}" saved${templateInfo}`);
+    showToast(`Saved “${name}”${templateInfo}`, 'success');
+    setStatus(`Design: ${name}`);
+    scheduleAutosave();
   } catch (e) {
-    showToast(e.message, 'error');
-    setStatus(e.message);
+    reportError(e.message || "Couldn't save the design.", e);
   }
 }
 
@@ -5546,7 +6318,7 @@ function showLoadDialog() {
   const listEl = $('#design-list');
 
   if (designs.length === 0) {
-    listEl.innerHTML = '<div class="text-sm text-gray-400 text-center py-8">No saved designs</div>';
+    listEl.innerHTML = '<div class="text-sm text-gray-500 text-center py-8 px-4">Nothing saved yet. Designs you save appear here; they stay in this browser only.</div>';
   } else {
     listEl.innerHTML = designs.map(d => {
       // Build info badges
@@ -5558,22 +6330,22 @@ function showLoadDialog() {
         badges.push('<span class="px-1.5 py-0.5 text-xs bg-purple-100 text-purple-700 rounded">Template</span>');
       }
       if (d.templateDataCount > 0) {
-        badges.push(`<span class="px-1.5 py-0.5 text-xs bg-green-100 text-green-700 rounded">${d.templateDataCount} records</span>`);
+        badges.push(`<span class="px-1.5 py-0.5 text-xs bg-green-100 text-green-700 rounded">${d.templateDataCount} row${d.templateDataCount === 1 ? '' : 's'}</span>`);
       }
       if (d.isMultiLabel) {
-        badges.push(`<span class="px-1.5 py-0.5 text-xs bg-orange-100 text-orange-700 rounded">${d.multiLabel.labelsAcross}-up</span>`);
+        badges.push(`<span class="px-1.5 py-0.5 text-xs bg-orange-100 text-orange-700 rounded">${d.multiLabel?.labelsAcross ?? ''} across</span>`);
       }
 
       const badgeHtml = badges.length > 0 ? `<div class="flex gap-1 mt-1">${badges.join('')}</div>` : '';
 
       return `
-        <div class="design-item flex items-center justify-between p-3 hover:bg-gray-50 rounded-lg cursor-pointer border border-gray-100 mb-2" data-name="${d.name}">
-          <div class="flex-1">
-            <div class="font-medium text-sm text-gray-900">${d.name}</div>
-            <div class="text-xs text-gray-400">${d.labelSize.width}x${d.labelSize.height}mm · ${d.elementCount} elements</div>
+        <div class="design-item flex items-center justify-between p-3 hover:bg-gray-50 rounded-lg cursor-pointer border border-gray-100 mb-2" data-name="${escapeHtml(d.name)}" role="button" tabindex="0">
+          <div class="flex-1 min-w-0">
+            <div class="font-medium text-sm text-gray-900 truncate">${escapeHtml(d.name)}</div>
+            <div class="text-xs text-gray-500">${d.labelSize ? `${d.labelSize.width} × ${d.labelSize.height} mm · ` : ''}${d.elementCount} element${d.elementCount === 1 ? '' : 's'}</div>
             ${badgeHtml}
           </div>
-          <button class="delete-design text-red-500 hover:text-red-700 text-xs px-2 py-1 ml-2" data-name="${d.name}">Delete</button>
+          <button class="delete-design text-red-500 hover:text-red-700 text-xs px-2 py-1 ml-2" data-name="${escapeHtml(d.name)}" aria-label="Delete ${escapeHtml(d.name)}">Delete</button>
         </div>
       `;
     }).join('');
@@ -5584,14 +6356,21 @@ function showLoadDialog() {
         if (e.target.classList.contains('delete-design')) {
           e.stopPropagation();
           const name = e.target.dataset.name;
-          if (confirm(`Delete "${name}"?`)) {
+          if (confirm(`Delete “${name}”? This can't be undone.`)) {
             deleteDesign(name);
             showLoadDialog(); // Refresh list
-            setStatus(`Design "${name}" deleted`);
+            showToast(`Deleted “${name}”`, 'info');
           }
           return;
         }
         handleLoad(item.dataset.name);
+      });
+      item.addEventListener('keydown', (e) => {
+        if (e.target !== item) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          handleLoad(item.dataset.name);
+        }
       });
     });
   }
@@ -5611,7 +6390,7 @@ function hideLoadDialog() {
  */
 function handleExport() {
   if (state.elements.length === 0) {
-    setStatus('Nothing to export');
+    showToast('Add something to the label first.', 'info');
     return;
   }
 
@@ -5651,7 +6430,7 @@ function handleExport() {
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
 
-  setStatus('Design exported');
+  showToast('Exported. Keep the .json file to open this design anywhere.', 'success');
 }
 
 /**
@@ -5659,7 +6438,7 @@ function handleExport() {
  */
 function handleExportPDF() {
   if (state.elements.length === 0) {
-    setStatus('Nothing to export');
+    showToast('Add something to the label first.', 'info');
     return;
   }
 
@@ -5703,7 +6482,7 @@ function handleExportPDF() {
     : `label-${Date.now()}.pdf`;
   pdf.save(filename);
 
-  setStatus('PDF exported');
+  showToast('PDF exported', 'success');
 }
 
 /**
@@ -5711,7 +6490,7 @@ function handleExportPDF() {
  */
 function handleExportPNG() {
   if (state.elements.length === 0) {
-    setStatus('Nothing to export');
+    showToast('Add something to the label first.', 'info');
     return;
   }
 
@@ -5741,7 +6520,7 @@ function handleExportPNG() {
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    setStatus('PNG exported');
+    showToast('PNG exported', 'success');
   }, 'image/png');
 }
 
@@ -5752,7 +6531,7 @@ function handleImportFile(file) {
   // Validate file at function boundary
   const validation = validateJSONFile(file);
   if (!validation.valid) {
-    setStatus(validation.error);
+    showToast(validation.error, 'error');
     return;
   }
 
@@ -5807,15 +6586,18 @@ function handleImportFile(file) {
       detectTemplateFields();
 
       render();
+      fitLabelToStage();
       hideLoadDialog();
 
       const name = data.name || 'Imported design';
       state.currentDesignName = name;
       updateMobileLabelName();
-      setStatus(`Imported: ${name}`);
+      setStatus(`Opened “${name}”`);
+      showToast(`Opened “${name}”`, 'success');
+      scheduleAutosave();
     } catch (err) {
       logError(err, 'importDesign');
-      setStatus(`Import failed: ${err.message}`);
+      showToast(`Couldn't open that file. Use a .json exported from Phomymo. (${err.message})`, 'error', 7000);
     }
   };
   reader.readAsText(file);
@@ -5828,7 +6610,7 @@ function updateElementsList() {
   const container = $('#elements-list');
 
   if (state.elements.length === 0) {
-    container.innerHTML = '<div class="px-3 py-2 text-gray-400 text-center">No elements</div>';
+    container.innerHTML = '<div class="px-3 py-2 text-gray-500 text-center">Nothing on the label yet</div>';
     return;
   }
 
@@ -5840,11 +6622,11 @@ function updateElementsList() {
     const layerNum = index + 1;
 
     return `
-      <button class="element-list-item w-full px-3 py-1.5 text-left hover:bg-gray-100 flex items-center gap-2 ${isSelected ? 'bg-blue-50 text-blue-700' : ''}"
-              data-element-id="${el.id}">
-        <span class="text-gray-400 text-xs w-4">${layerNum}</span>
+      <button type="button" class="element-list-item layer-row w-full px-3 py-1.5 text-left hover:bg-gray-100 flex items-center gap-2 ${isSelected ? 'bg-blue-50 text-blue-700' : ''}"
+              data-element-id="${el.id}"${isSelected ? ' aria-current="true"' : ''} title="${escapeHtml(getElementFullLabel(el))}">
+        <span class="text-gray-500 text-xs w-4">${layerNum}</span>
         ${icon}
-        <span class="flex-1 truncate">${escapeHtml(label)}</span>
+        <span class="flex-1 truncate layer-row-text">${escapeHtml(label)}</span>
         ${el.groupId ? '<span class="text-xs text-gray-400">G</span>' : ''}
       </button>
     `;
@@ -5876,13 +6658,23 @@ function getElementIcon(type) {
   return icons[type] || icons.shape;
 }
 
+/** Untruncated row label (for the row's tooltip) */
+function getElementFullLabel(el) {
+  if (el.type === 'text') return el.text?.replace(/\s+/g, ' ').trim() || 'Text';
+  if (el.type === 'barcode') return el.barcodeData ? `Barcode: ${el.barcodeData}` : 'Barcode';
+  return getElementLabel(el);
+}
+
 /**
  * Get label for element
  */
 function getElementLabel(el) {
   switch (el.type) {
-    case 'text':
-      return el.text ? (el.text.substring(0, 20) + (el.text.length > 20 ? '...' : '')) : 'Text';
+    case 'text': {
+      // One line: newlines would break the row layout
+      const t = (el.text || '').replace(/\s+/g, ' ').trim();
+      return t ? (t.length > 24 ? t.substring(0, 24) + '…' : t) : 'Text';
+    }
     case 'image':
       return 'Image';
     case 'barcode':
@@ -5903,11 +6695,32 @@ function getElementLabel(el) {
 function handleLoad(name) {
   const design = loadDesign(name);
   if (!design) {
-    setStatus('Design not found');
+    showToast('That design is no longer saved in this browser.', 'error');
     return;
   }
+  applyDesignData(design, name);
+  hideLoadDialog();
 
-  state.elements = design.elements || [];
+  // Show status with template info
+  const templateInfo = state.templateData.length > 0
+    ? ` · ${state.templateData.length} row${state.templateData.length === 1 ? '' : 's'} of data`
+    : '';
+  const multiLabelInfo = state.multiLabel.enabled
+    ? ` · ${state.multiLabel.labelsAcross} across`
+    : '';
+  setStatus(`Design: ${name}${templateInfo}${multiLabelInfo}`);
+  showToast(`Opened “${name}”`, 'success');
+  fitLabelToStage();
+  scheduleAutosave();
+}
+
+/**
+ * Replace the current label with a design object (saved design or autosave)
+ * @param {object} design - { elements, labelSize, templateData?, multiLabel? }
+ * @param {string|null} name - design name to show, or null for untitled
+ */
+function applyDesignData(design, name) {
+  state.elements = Array.isArray(design.elements) ? design.elements : [];
   state.labelSize = design.labelSize || { width: 40, height: 30 };
   state.selectedIds = [];
 
@@ -5976,21 +6789,44 @@ function handleLoad(name) {
   detectTemplateFields();
 
   // Set current design name and update mobile display
-  state.currentDesignName = name;
+  state.currentDesignName = name || null;
   updateMobileLabelName();
 
   render();
+}
 
-  hideLoadDialog();
+/**
+ * Targets that own their keys: Delete/arrows/Ctrl+C etc. must not reach the
+ * canvas shortcuts while one of these has focus.
+ * @param {Element|null} el
+ */
+function isKeyboardOwningTarget(el) {
+  if (!el || !el.closest) return false;
+  return !!el.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="radiogroup"], [role="menu"], [role="listbox"]');
+}
 
-  // Show status with template info
-  const templateInfo = state.templateData.length > 0
-    ? ` (${state.templateData.length} data records)`
-    : '';
-  const multiLabelInfo = state.multiLabel.enabled
-    ? ` [${state.multiLabel.labelsAcross}-up]`
-    : '';
-  setStatus(`Loaded "${name}"${templateInfo}${multiLabelInfo}`);
+/** True while a modal overlay (dialog, bridge picker, compatibility warning) is showing */
+function isModalOpen() {
+  const visible = (el) => {
+    if (!el || el.classList.contains('hidden')) return false;
+    const cs = getComputedStyle(el);
+    return cs.display !== 'none' && cs.visibility !== 'hidden' && cs.pointerEvents !== 'none' && el.getClientRects().length > 0;
+  };
+  if (visible(document.getElementById('compatibility-warning'))) return true;
+  return [...document.querySelectorAll('body > .fixed.inset-0')].some(visible);
+}
+
+/**
+ * Close the topmost dialog that app.js manages directly.
+ * @returns {boolean} true if one was closed
+ */
+function closeTopTrackedDialog() {
+  const open = (id) => $(id) && !$(id).classList.contains('hidden');
+  if (open('#shortcuts-modal')) { hideShortcutsModal(); return true; }
+  if (open('#save-dialog')) { hideSaveDialog(); return true; }
+  if (open('#load-dialog')) { hideLoadDialog(); return true; }
+  if (open('#info-dialog')) { hideInfoDialog(); return true; }
+  return false;
 }
 
 /**
@@ -5999,6 +6835,31 @@ function handleLoad(name) {
 function handleKeyDown(e) {
   // Skip all shortcuts when inline text editing is active
   if (state.editingTextId) {
+    return;
+  }
+
+  const mod = e.ctrlKey || e.metaKey;
+
+  // Ctrl/Cmd + S: save (works from fields too - it's what people expect)
+  if (mod && !e.shiftKey && !e.altKey && (e.key === 's' || e.key === 'S')) {
+    e.preventDefault();
+    if (!isModalOpen()) showSaveDialog();
+    return;
+  }
+
+  // Editing shortcuts belong to the field / dialog / menu that has focus
+  if (isModalOpen()) {
+    // Legacy dialogs app.js tracks (ui.js closes the rest)
+    if (e.key === 'Escape' && !e.defaultPrevented) closeTopTrackedDialog();
+    return;
+  }
+  const target = e.target instanceof Element ? e.target : document.activeElement;
+  if (isKeyboardOwningTarget(target)) {
+    // Escape still leaves a field and deselects (unless a menu consumed it)
+    if (e.key === 'Escape' && !e.defaultPrevented && !target.closest('[role="menu"]')) {
+      target.blur?.();
+      deselect();
+    }
     return;
   }
 
@@ -6059,18 +6920,8 @@ function handleKeyDown(e) {
   }
 
   // Escape to deselect or close modals
-  if (e.key === 'Escape') {
-    if ($('#shortcuts-modal').classList.contains('hidden') === false) {
-      hideShortcutsModal();
-    } else if ($('#info-dialog').classList.contains('hidden') === false) {
-      hideInfoDialog();
-    } else if ($('#save-dialog').classList.contains('hidden') === false) {
-      hideSaveDialog();
-    } else if ($('#load-dialog').classList.contains('hidden') === false) {
-      hideLoadDialog();
-    } else {
-      deselect();
-    }
+  if (e.key === 'Escape' && !e.defaultPrevented) {
+    if (!closeTopTrackedDialog()) deselect();
   }
 
   // Ctrl/Cmd + D to duplicate
@@ -6214,7 +7065,6 @@ function handleGroup() {
   render();
   updateToolbarState();
   showToast('Elements grouped', 'success');
-  setStatus('Elements grouped');
 }
 
 /**
@@ -6238,7 +7088,6 @@ function handleUngroup() {
   render();
   updateToolbarState();
   showToast('Elements ungrouped', 'success');
-  setStatus('Elements ungrouped');
 }
 
 /**
@@ -6329,7 +7178,6 @@ function pasteElements() {
   updatePropertiesPanel();
   updateToolbarState();
   showToast(`${newElements.length} element${newElements.length > 1 ? 's' : ''} pasted`, 'success');
-  setStatus('Elements pasted');
 }
 
 /**
@@ -6611,8 +7459,11 @@ ${offerBridge ? bridgeHelpHtml() : ''}
 /**
  * Check if viewport is mobile (< 768px)
  */
+const MOBILE_QUERY = '(max-width: 767px), (pointer: coarse) and (max-height: 500px)';
+
+/** Mobile layout: narrow screens, and phones in landscape */
 function isMobileViewport() {
-  return window.matchMedia('(max-width: 767px)').matches;
+  return window.matchMedia(MOBILE_QUERY).matches;
 }
 
 /**
@@ -6626,6 +7477,7 @@ function handleViewportChange() {
     // Close mobile props panel when switching modes
     closeMobileProps();
     updateMobileUI();
+    requestAnimationFrame(() => fitLabelToStage());
   }
 }
 
@@ -6673,27 +7525,7 @@ function initMobileUI() {
   $('#mobile-print-btn')?.addEventListener('click', handlePrint);
 
   // Mobile dither preview toggle
-  $('#mobile-dither-preview-btn')?.addEventListener('click', () => {
-    state.ditherPreview = !state.ditherPreview;
-    state.renderer.setDitherPreview(state.ditherPreview);
-
-    // Update both buttons
-    const desktopBtn = $('#dither-preview-btn');
-    const mobileBtn = $('#mobile-dither-preview-btn');
-    if (state.ditherPreview) {
-      desktopBtn?.classList.remove('bg-gray-100', 'text-gray-700');
-      desktopBtn?.classList.add('bg-blue-500', 'text-white');
-      mobileBtn?.classList.remove('bg-gray-100', 'text-gray-700');
-      mobileBtn?.classList.add('bg-blue-500', 'text-white');
-    } else {
-      desktopBtn?.classList.remove('bg-blue-500', 'text-white');
-      desktopBtn?.classList.add('bg-gray-100', 'text-gray-700');
-      mobileBtn?.classList.remove('bg-blue-500', 'text-white');
-      mobileBtn?.classList.add('bg-gray-100', 'text-gray-700');
-    }
-    setStatus(state.ditherPreview ? 'Print preview: ON' : 'Print preview: OFF');
-    render();
-  });
+  $('#mobile-dither-preview-btn')?.addEventListener('click', () => setPrintPreview(!state.ditherPreview));
 
   // Mobile template buttons
   $('#mobile-template-manage')?.addEventListener('click', () => {
@@ -6818,16 +7650,7 @@ function initMobileUI() {
   // Mobile disconnect button
   $('#mobile-disconnect-btn')?.addEventListener('click', async () => {
     closeMobileMenu();
-    if (state.transport) {
-      try {
-        await state.transport.disconnect();
-      } catch (e) {
-        console.warn('Disconnect error:', e.message);
-      }
-      state.transport = null;
-    }
-    updateConnectionStatus(false);
-    setStatus('Disconnected');
+    await disconnectPrinter();
   });
 
   // Fixed toolbar - add element buttons
@@ -6889,7 +7712,7 @@ function initMobileUI() {
   });
 
   // Viewport change listener
-  window.matchMedia('(max-width: 767px)').addEventListener('change', handleViewportChange);
+  window.matchMedia(MOBILE_QUERY).addEventListener('change', handleViewportChange);
   handleViewportChange(); // Initial check
 }
 
@@ -6906,6 +7729,7 @@ function openMobileMenu() {
     panel.classList.add('menu-open');
   });
   state.mobile.menuOpen = true;
+  $('#mobile-menu-btn')?.setAttribute('aria-expanded', 'true');
 }
 
 /**
@@ -6919,6 +7743,7 @@ function closeMobileMenu() {
   panel.classList.remove('menu-open');
   setTimeout(() => overlay.classList.add('mobile-hidden'), 300);
   state.mobile.menuOpen = false;
+  $('#mobile-menu-btn')?.setAttribute('aria-expanded', 'false');
 }
 
 /**
@@ -7192,7 +8017,7 @@ function populateMobileProps() {
       ${qrFieldsHtml}
       <div class="prop-group">
         <div class="flex items-center justify-between mb-1">
-          <div class="prop-label mb-0">${qrContent.type === 'text' ? 'QR Content' : 'Payload'}</div>
+          <div class="prop-label mb-0">${qrContent.type === 'text' ? 'QR Content' : 'Encoded text'}</div>
           <div class="relative">
             <button class="mobile-field-btn text-xs text-purple-600 font-medium flex items-center gap-0.5 px-2 py-1 rounded hover:bg-purple-50 active:bg-purple-100">
               <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
@@ -7965,7 +8790,7 @@ function initPrinterDefsManager() {
     editor.classList.remove('hidden');
 
     const def = id ? getPrinterDefinition(id) : null;
-    editorTitle.textContent = def ? `Edit: ${def.name}` : 'New Printer Definition';
+    editorTitle.textContent = def ? `Edit: ${def.name}` : 'New printer';
 
     const idInput = $('#pdef-id');
     idInput.value = def?.id || '';
@@ -8075,7 +8900,8 @@ function init() {
 
   // Configure error handlers
   configureErrorHandlers({
-    setStatus: setStatus,
+    setStatus: (message) => setStatus(message, { error: true }),
+    showToast: (message, type = 'error') => showToast(message, type),
   });
 
   // Initialize local fonts (show button or auto-load if previously enabled)
@@ -8091,8 +8917,15 @@ function init() {
       const settings = safeJsonParse(savedPrintSettings, null);
       if (settings && settings.printerModel) {
         $('#printer-model').value = settings.printerModel;
+        // Offer the saved printer's label sizes from the start (keeps the current size when it's in the list)
+        if (settings.printerModel !== 'auto' && !state.transport?.isConnected?.()) {
+          updateLabelSizeDropdown('', settings.printerModel);
+          updateLengthAdjustButtons();
+        }
       }
     }
+    // The welcome dialog may already be open: give it the full printer list
+    if (!$('#info-dialog')?.classList.contains('hidden')) populateWelcomeSetup();
   });
 
   // Create canvas renderer
@@ -8145,7 +8978,7 @@ function init() {
   connType.addEventListener('change', (e) => {
     state.connectionType = e.target.value;
     const btn = $('#connect-btn');
-    btn.textContent = 'Connect';
+    setButtonLabel(btn, 'Connect');
     btn.classList.remove('bg-green-100', 'text-green-800', 'border-green-300');
     btn.classList.add('bg-white', 'hover:bg-gray-50');
     updateConnectionStatus(false);
@@ -8157,7 +8990,9 @@ function init() {
   // Info dialog
   $('#info-btn').addEventListener('click', showInfoDialog);
   $('#info-close').addEventListener('click', hideInfoDialog);
-  $('#info-get-started')?.addEventListener('click', hideInfoDialog);
+  $('#info-get-started')?.addEventListener('click', applyWelcomeSetup);
+  $('#info-skip')?.addEventListener('click', hideInfoDialog);
+  $('#welcome-printer')?.addEventListener('change', fillWelcomeSizes);
   $('#info-dialog').addEventListener('click', (e) => {
     if (e.target === e.currentTarget) hideInfoDialog();
   });
@@ -8222,28 +9057,20 @@ function init() {
   $('#printer-info-refresh').addEventListener('click', async () => {
     if (state.transport?.isConnected() && state.transport.queryAll) {
       try {
-        setStatus('Querying printer...');
+        setStatus('Checking printer…');
         await state.transport.queryAll();
         setStatus('Printer info updated');
       } catch (e) {
         console.warn('Failed to query printer:', e.message);
-        setStatus('Query failed');
+        setStatus("Couldn't read printer status. Try again.", { error: true });
+        showToast("Couldn't read printer status. Try again.", 'error');
       }
     }
   });
 
   $('#printer-info-disconnect').addEventListener('click', async () => {
     printerInfoPopup.classList.add('hidden');
-    if (state.transport) {
-      try {
-        await state.transport.disconnect();
-      } catch (e) {
-        console.warn('Disconnect error:', e.message);
-      }
-      state.transport = null;
-    }
-    updateConnectionStatus(false);
-    setStatus('Disconnected');
+    await disconnectPrinter();
   });
 
   // Close popup when clicking outside
@@ -8272,7 +9099,9 @@ function init() {
       } else if (settings.printerModel === 'wide') {
         settings.printerModel = 'wide-72';
       }
-      state.printSettings = { ...state.printSettings, ...settings };
+      // Copies are per job: never restored (older versions saved them)
+      delete settings.copies;
+      state.printSettings = { ...state.printSettings, ...settings, copies: 1 };
       densitySlider.value = state.printSettings.density;
       densityValue.textContent = state.printSettings.density;
       copiesInput.value = state.printSettings.copies;
@@ -8282,29 +9111,7 @@ function init() {
   }
 
   // Dither preview toggle (shows exact print output for all elements)
-  const ditherPreviewBtn = $('#dither-preview-btn');
-  const updatePreviewButtonState = () => {
-    const mobileBtn = $('#mobile-dither-preview-btn');
-    if (state.ditherPreview) {
-      ditherPreviewBtn?.classList.remove('bg-gray-100', 'text-gray-700');
-      ditherPreviewBtn?.classList.add('bg-blue-500', 'text-white');
-      mobileBtn?.classList.remove('bg-gray-100', 'text-gray-700');
-      mobileBtn?.classList.add('bg-blue-500', 'text-white');
-    } else {
-      ditherPreviewBtn?.classList.remove('bg-blue-500', 'text-white');
-      ditherPreviewBtn?.classList.add('bg-gray-100', 'text-gray-700');
-      mobileBtn?.classList.remove('bg-blue-500', 'text-white');
-      mobileBtn?.classList.add('bg-gray-100', 'text-gray-700');
-    }
-  };
-
-  ditherPreviewBtn?.addEventListener('click', () => {
-    state.ditherPreview = !state.ditherPreview;
-    state.renderer.setDitherPreview(state.ditherPreview);
-    updatePreviewButtonState();
-    setStatus(state.ditherPreview ? 'Print preview: ON' : 'Print preview: OFF');
-    render();
-  });
+  $('#dither-preview-btn')?.addEventListener('click', () => setPrintPreview(!state.ditherPreview));
 
   $('#print-settings-btn').addEventListener('click', () => {
     // Update dialog with current values
@@ -8326,6 +9133,7 @@ function init() {
 
   $('#print-settings-reset').addEventListener('click', () => {
     state.printSettings = { density: 6, copies: 1, feed: 32, printerModel: 'auto' };
+    setPrintButtonState('idle');
     densitySlider.value = 6;
     densityValue.textContent = '6';
     copiesInput.value = 1;
@@ -8339,8 +9147,10 @@ function init() {
     state.printSettings.feed = parseInt(feedSelect.value);
     state.printSettings.printerModel = printerModelSelect.value;
 
-    // Save to localStorage
-    safeStorageSet('phomymo_print_settings', safeJsonStringify(state.printSettings));
+    // Save to localStorage (copies stay per-session so a big run isn't repeated by surprise)
+    const { copies: _sessionCopies, ...persisted } = state.printSettings;
+    safeStorageSet('phomymo_print_settings', safeJsonStringify(persisted));
+    setPrintButtonState('idle');
 
     // Update UI based on printer model (for P12 length buttons and label sizes)
     const deviceName = state.transport?.getDeviceName?.() || '';
@@ -8348,7 +9158,9 @@ function init() {
     updateLengthAdjustButtons();
 
     printSettingsDialog.classList.add('hidden');
-    setStatus('Print settings saved');
+    showToast(state.printSettings.copies > 1
+      ? `Print settings saved. Print makes ${state.printSettings.copies} copies.`
+      : 'Print settings saved', 'success');
   });
 
   // Close dialog on backdrop click
@@ -8363,38 +9175,39 @@ function init() {
     if (!tryBeginPrint()) return;
 
     const btn = $('#print-density-test');
-    const originalText = btn.innerHTML;
+    const originalText = getButtonLabel(btn);
 
     try {
       // Ensure connected
       if (!state.transport || !state.transport.isConnected()) {
         printSettingsDialog.classList.add('hidden');
-        setStatus('Connecting...');
-        await handleConnect();
-
-        if (!state.transport || !state.transport.isConnected()) {
-          throw new Error('Please connect to printer first');
+        if (!(await ensureConnected())) {
+          setStatus('Printer not connected. Press Connect, choose your printer, then print again.', { error: true });
+          return;
         }
       }
 
       btn.disabled = true;
-      btn.innerHTML = '🧪 Printing test...';
+      setButtonLabel(btn, 'Printing test…');
       printSettingsDialog.classList.add('hidden');
-      setStatus('Printing density test (8 strips)...');
+      setStatus('Printing 8 test strips…');
 
       await printDensityTest(
         state.transport,
         state.connectionType === 'ble',
-        (progress) => setStatus(`Printing density test... ${progress}%`)
+        (progress) => setStatus(`Printing 8 test strips… ${progress}%`)
       );
 
-      setStatus('Density test complete! Compare the 8 strips (1=lightest, 8=darkest)');
+      setStatus('Ready');
+      showToast('Test printed. Pick the lightest strip that is solid black and set Darkness to that number.', 'success', 9000);
     } catch (error) {
       logError(error, 'densityTest');
-      setStatus(error.message || 'Density test failed');
+      const msg = `Test print failed. ${error?.message || 'Unknown error'}`;
+      setStatus(msg, { error: true });
+      showToast(msg, 'error');
     } finally {
       btn.disabled = false;
-      btn.innerHTML = originalText;
+      setButtonLabel(btn, originalText);
       endPrint();
     }
   });
@@ -8494,6 +9307,10 @@ function init() {
   $('#save-name').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') handleSave();
   });
+  $('#save-name').addEventListener('input', () => {
+    clearFieldError($('#save-name'), 'save-name-error');
+    updateSaveNameState();
+  });
 
   $('#load-btn').addEventListener('click', showLoadDialog);
   $('#load-cancel').addEventListener('click', hideLoadDialog);
@@ -8533,7 +9350,7 @@ function init() {
   // Print progress cancel button
   $('#progress-cancel').addEventListener('click', () => {
     printProgressCancelled = true;
-    $('#progress-subtitle').textContent = 'Cancelling...';
+    $('#progress-subtitle').textContent = 'Stopping…';
   });
 
   // Elements dropdown
@@ -8630,7 +9447,10 @@ function init() {
       const id = state.selectedIds[0];
       if (id) {
         modifyElement(id, { align: btn.dataset.align });
-        $$('.align-btn').forEach(b => b.classList.toggle('bg-gray-100', b === btn));
+        $('.align-btn').forEach(b => {
+          b.classList.toggle('bg-gray-100', b === btn);
+          setAriaChecked(b, b === btn);
+        });
       }
     });
   });
@@ -8641,7 +9461,10 @@ function init() {
       const id = state.selectedIds[0];
       if (id) {
         modifyElement(id, { verticalAlign: btn.dataset.valign });
-        $$('.valign-btn').forEach(b => b.classList.toggle('bg-gray-100', b === btn));
+        $('.valign-btn').forEach(b => {
+          b.classList.toggle('bg-gray-100', b === btn);
+          setAriaChecked(b, b === btn);
+        });
       }
     });
   });
@@ -8687,7 +9510,7 @@ function init() {
       // Validate file
       const validation = validateImageFile(file);
       if (!validation.valid) {
-        setStatus(validation.error);
+        showToast(validation.error, 'error');
         e.target.value = '';
         return;
       }
@@ -8697,7 +9520,7 @@ function init() {
         setStatus('Image replaced');
       } catch (err) {
         logError(err, 'replaceImage');
-        setStatus('Failed to load image');
+        showToast("Couldn't read that image. Try a PNG or JPG.", 'error');
       }
       e.target.value = '';
     }
@@ -8892,13 +9715,7 @@ function init() {
     if (!id) return;
     const selected = state.elements.find(el => el.id === id);
     const format = selected?.barcodeFormat || 'CODE128';
-    const result = validateBarcodeData(e.target.value, format);
-    if (!result.valid && e.target.value.length > 0) {
-      e.target.classList.add('border-red-300');
-      setStatus(result.error);
-    } else {
-      e.target.classList.remove('border-red-300');
-    }
+    showBarcodeValidation(e.target, format);
     modifyElement(id, { barcodeData: e.target.value });
   });
   trackInputForHistory('#prop-barcode-format');
@@ -8907,14 +9724,7 @@ function init() {
     if (!id) return;
     modifyElement(id, { barcodeFormat: e.target.value });
     // Re-validate data with new format
-    const dataInput = $('#prop-barcode-data');
-    const result = validateBarcodeData(dataInput.value, e.target.value);
-    if (!result.valid && dataInput.value.length > 0) {
-      dataInput.classList.add('border-red-300');
-      setStatus(result.error);
-    } else {
-      dataInput.classList.remove('border-red-300');
-    }
+    showBarcodeValidation($('#prop-barcode-data'), e.target.value);
   });
 
   // Show text checkbox
@@ -8953,12 +9763,10 @@ function init() {
     const id = state.selectedIds[0];
     if (!id) return;
     const result = validateQRData(e.target.value);
-    if (!result.valid && e.target.value.length > 0) {
-      e.target.classList.add('border-red-300');
-      setStatus(result.error);
-    } else {
-      e.target.classList.remove('border-red-300');
-    }
+    const invalid = !result.valid && e.target.value.length > 0;
+    e.target.classList.toggle('border-red-300', invalid);
+    if (invalid) showFieldError(e.target, 'qr-data-error', result.error);
+    else clearFieldError(e.target, 'qr-data-error');
     // Raw payload edit: keep the structured content in sync (falls back to
     // plain text when the payload doesn't match a known format exactly)
     modifyElement(id, { qrData: e.target.value, qrContent: parsePayload(e.target.value) });
@@ -9018,8 +9826,11 @@ function init() {
 
   // Blur saves and exits (with delay to prevent immediate close)
   inlineEditor.addEventListener('blur', () => {
+    const editingId = state.editingTextId;
     setTimeout(() => {
-      if (state.editingTextId) {
+      // Only end the session that lost focus (a new one may have started)
+      if (state.editingTextId && state.editingTextId === editingId &&
+          document.activeElement !== inlineEditor) {
         stopInlineEdit(true);
       }
     }, 150);
@@ -9182,6 +9993,11 @@ function init() {
 
   // Detect template fields on load
   detectTemplateFields();
+
+  // Bring back the last working label (enables autosave from here on)
+  restoreAutosave();
+  // Fit once layout has settled (fonts/panels can shift the stage size)
+  requestAnimationFrame(() => fitLabelToStage());
 
   // Show info dialog on first visit
   if (shouldShowInfoOnLoad()) {

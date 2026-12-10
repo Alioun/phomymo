@@ -13,7 +13,7 @@ import {
   BARCODE,
   QR,
 } from '../constants.js';
-import { normalizeQROptions, QR_CONTENT_TYPES, defaultFields } from '../qr.js?v=1';
+import { normalizeQROptions, QR_CONTENT_TYPES, defaultFields } from '../qr.js?v=2';
 
 /**
  * Clamp a number within a range

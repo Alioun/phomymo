@@ -3,9 +3,9 @@
  * Supports multi-element rendering with transforms
  */
 
-import { drawHandles, drawGroupHandles } from './handles.js?v=5';
-import { logError, ErrorLevel } from './utils/errors.js';
-import { renderQRCode, normalizeQROptions, qrOptionsKey, hashString } from './qr.js?v=1';
+import { drawHandles, drawGroupHandles } from './handles.js?v=100';
+import { logError, ErrorLevel } from './utils/errors.js?v=100';
+import { renderQRCode, normalizeQROptions, qrOptionsKey, hashString } from './qr.js?v=2';
 
 // Pixels per mm (203 DPI ≈ 8 px/mm)
 const PX_PER_MM = 8;
@@ -528,7 +528,14 @@ export class CanvasRenderer {
         );
       }
     } else {
-      // Single label mode - draw one white area
+      // Single label mode - draw one white area.
+      // Editor only (renderAll): a soft drop shadow and a hairline edge lift
+      // the label off the stage. Print rasters never go through clear().
+      ctx.save();
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.14)';
+      ctx.shadowBlur = 10 * zoom;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 1 * zoom;
       ctx.fillStyle = 'white';
       ctx.beginPath();
       if (this.isRound) {
@@ -548,13 +555,12 @@ export class CanvasRenderer {
         );
       }
       ctx.fill();
+      ctx.restore();
 
-      // Draw border for round labels to make the boundary visible
-      if (this.isRound) {
-        ctx.strokeStyle = '#d1d5db';
-        ctx.lineWidth = 1 * zoom;
-        ctx.stroke();
-      }
+      // Hairline edge (stronger for round labels so the circle reads)
+      ctx.strokeStyle = this.isRound ? '#d1d5db' : 'rgba(0, 0, 0, 0.10)';
+      ctx.lineWidth = this.isRound ? 1 * zoom : 1;
+      ctx.stroke();
     }
   }
 

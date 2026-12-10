@@ -75,65 +75,25 @@
       document.documentElement.dataset.themePref = pref;
     })();
   </script>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="tailwind.config.js?v=1"></script>
-  <link rel="stylesheet" href="palette.css?v=1">
+  <link rel="preconnect" href="https://cdn.tailwindcss.com">
+  <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="tailwind.config.js?v=2"></script>
+  <link rel="stylesheet" href="palette.css?v=2">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto:wght@400;500;700&family=Open+Sans:wght@400;600;700&family=Lato:wght@400;700&family=Montserrat:wght@400;500;600;700&family=Oswald:wght@400;500;600&family=Playfair+Display:wght@400;500;600;700&family=Merriweather:wght@400;700&family=Roboto+Mono:wght@400;500;700&family=Source+Code+Pro:wght@400;500;600&display=swap" rel="stylesheet">
   <style>
     /* Hide body until styles are ready to prevent FOUC */
     body { opacity: 0; font-family: 'Inter', system-ui, sans-serif; }
     body.ready { opacity: 1; transition: opacity 0.1s ease-in; }
-    .canvas-bg {
-      background-image: linear-gradient(45deg, #e5e7eb 25%, transparent 25%),
-                        linear-gradient(-45deg, #e5e7eb 25%, transparent 25%),
-                        linear-gradient(45deg, transparent 75%, #e5e7eb 75%),
-                        linear-gradient(-45deg, transparent 75%, #e5e7eb 75%);
-      background-size: 12px 12px;
-      background-position: 0 0, 0 6px, 6px -6px, -6px 0px;
-    }
-    .toolbar-btn {
-      @apply px-2 sm:px-3 py-1 sm:py-1.5 text-xs sm:text-sm font-medium rounded-lg border border-gray-200 bg-white flex items-center gap-1 sm:gap-1.5 whitespace-nowrap;
-      transition: all 0.15s ease;
-    }
-    .toolbar-btn:hover {
-      background-color: #f3f4f6;
-      border-color: #d1d5db;
-    }
-    .toolbar-btn:active {
-      background-color: #e5e7eb;
-      transform: scale(0.96);
-    }
-    .toolbar-btn:disabled {
-      @apply opacity-50 cursor-not-allowed;
-    }
-    .toolbar-btn:disabled:hover {
-      background-color: white;
-      border-color: #e5e7eb;
-    }
-    button.toolbar-btn.toolbar-btn-menu {
-      border-style: dashed;
-      border-width: 1px;
-    }
-    .toolbar-divider {
-      @apply w-px h-5 sm:h-6 bg-gray-200 mx-1 sm:mx-2 flex-shrink-0;
-    }
-    /* Hide toolbar button text on small screens */
-    @media (max-width: 640px) {
-      .toolbar-btn-text { display: none; }
-    }
     /* Properties panel open state */
     #props-panel.panel-open {
       transform: translateX(0);
     }
-    /* Mobile backdrop for properties panel */
-    #props-backdrop {
-      @apply fixed inset-0 bg-black/50 z-40 hidden;
-    }
-    #props-backdrop.backdrop-visible {
-      @apply block md:hidden;
-    }
+    /* Mobile backdrop for the (legacy) properties panel */
+    #props-backdrop { display: none; }
     .prop-label {
       font-size: 0.75rem;
       line-height: 1rem;
@@ -155,8 +115,61 @@
       box-shadow: 0 0 0 2px #60a5fa;
       border-color: transparent;
     }
-    /* Mobile-specific input styling - more obvious editable appearance */
-    @media (max-width: 767px) {
+    .prop-row {
+      display: flex;
+      gap: 0.5rem;
+    }
+    .prop-group {
+      margin-bottom: 1rem;
+    }
+    /* Number field with a unit suffix drawn inside it (rotation °) */
+    .unit-input::-webkit-inner-spin-button,
+    .unit-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+    .unit-input { -moz-appearance: textfield; appearance: textfield; }
+
+    /*
+     * Layout switch. Mobile = narrow screens, plus phones held sideways
+     * (coarse pointer, short viewport). Keep these two queries in sync with
+     * theme.css and isMobileViewport() in app.js.
+     */
+    @media (max-width: 767px), (pointer: coarse) and (max-height: 500px) {
+      .desktop-only { display: none !important; }
+      .mobile-only { display: flex !important; }
+      .mobile-only.mobile-hidden { display: none !important; }
+      /* Add space for fixed header and toolbar */
+      body { padding-top: 52px; padding-bottom: 160px; }
+      /* Move zoom controls to top on mobile */
+      #zoom-controls {
+        bottom: auto !important;
+        top: 60px;
+      }
+      /* Make footer fixed above the toolbar on mobile */
+      footer {
+        position: fixed !important;
+        bottom: calc(130px + env(safe-area-inset-bottom, 0px));
+        left: 0;
+        right: 0;
+        z-index: 45;
+      }
+      /* Only the add row is showing (nothing selected): close the gap */
+      body:has(#mobile-selection-row.hidden) { padding-bottom: 95px; }
+      body:has(#mobile-selection-row.hidden) footer { bottom: calc(65px + env(safe-area-inset-bottom, 0px)); }
+      /* Ensure print settings dialog is fully visible above toolbar */
+      #print-settings-dialog {
+        padding-bottom: calc(140px + env(safe-area-inset-bottom, 0px));
+        align-items: flex-start;
+        padding-top: 60px;
+      }
+      #print-settings-dialog > div {
+        max-height: calc(100vh - 200px - env(safe-area-inset-bottom, 0px));
+      }
+      /* Desktop side panels stay off-canvas in the mobile layout, even when
+         a sideways phone is wider than Tailwind's md: breakpoint */
+      #props-panel { position: fixed; transform: translateX(100%); box-shadow: 0 20px 25px -5px rgb(0 0 0 / .1); }
+      #props-panel.panel-open { transform: translateX(0); }
+      #template-panel { position: fixed; }
+      #props-backdrop.backdrop-visible { display: block; position: fixed; inset: 0; z-index: 40; background: rgb(0 0 0 / .5); }
+      /* Mobile-specific input styling - more obvious editable appearance */
       .prop-input {
         border-color: #d1d5db;
         background-color: #f9fafb;
@@ -180,45 +193,7 @@
         min-height: 60px;
       }
     }
-    .prop-row {
-      display: flex;
-      gap: 0.5rem;
-    }
-    .prop-group {
-      margin-bottom: 1rem;
-    }
-
-    /* Mobile UI styles */
-    @media (max-width: 767px) {
-      .desktop-only { display: none !important; }
-      .mobile-only { display: flex !important; }
-      .mobile-only.mobile-hidden { display: none !important; }
-      /* Add space for fixed header and toolbar */
-      body { padding-top: 52px; padding-bottom: 160px; }
-      /* Move zoom controls to top on mobile */
-      #zoom-controls {
-        bottom: auto !important;
-        top: 60px;
-      }
-      /* Make footer fixed above the toolbar on mobile */
-      footer {
-        position: fixed !important;
-        bottom: calc(130px + env(safe-area-inset-bottom, 0px));
-        left: 0;
-        right: 0;
-        z-index: 45;
-      }
-      /* Ensure print settings dialog is fully visible above toolbar */
-      #print-settings-dialog {
-        padding-bottom: calc(140px + env(safe-area-inset-bottom, 0px));
-        align-items: flex-start;
-        padding-top: 60px;
-      }
-      #print-settings-dialog > div {
-        max-height: calc(100vh - 200px - env(safe-area-inset-bottom, 0px));
-      }
-    }
-    @media (min-width: 768px) {
+    @media (min-width: 768px) and (not ((pointer: coarse) and (max-height: 500px))) {
       .mobile-only { display: none !important; }
     }
 
@@ -247,7 +222,7 @@
       align-items: center;
       padding: 6px 10px;
       border-radius: 8px;
-      font-size: 9px;
+      font-size: 11px;
       color: #6b7280;
       background: transparent;
       border: none;
@@ -266,7 +241,7 @@
     }
 
     .mobile-tool-btn.danger {
-      color: #ef4444;
+      color: #dc2626;
     }
 
     .mobile-divider {
@@ -318,8 +293,12 @@
     #mobile-menu-panel.menu-open {
       transform: translateX(0) !important;
     }
+    @media (prefers-reduced-motion: reduce) {
+      .mobile-props-panel, #mobile-menu-panel, body.ready { transition: none; }
+    }
   </style>
-  <link rel="stylesheet" href="theme.css?v=1">
+  <noscript><style>body { opacity: 1; }</style></noscript>
+  <link rel="stylesheet" href="theme.css?v=2">
 </head>
 <body class="app-body h-screen flex flex-col overflow-hidden">
 
@@ -327,8 +306,8 @@
   <header id="mobile-header" class="mobile-only fixed top-0 left-0 right-0 bg-white border-b border-gray-200 px-3 py-2 z-40">
     <div class="flex items-center w-full">
       <!-- Hamburger Menu Button -->
-      <button id="mobile-menu-btn" class="p-2 -ml-2 rounded-lg hover:bg-gray-100 active:bg-gray-200 flex-shrink-0">
-        <svg class="w-6 h-6 text-gray-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <button id="mobile-menu-btn" class="p-2 -ml-2 rounded-lg hover:bg-gray-100 active:bg-gray-200 flex-shrink-0" aria-label="Open menu" aria-controls="mobile-menu-panel" aria-expanded="false">
+        <svg class="w-6 h-6 text-gray-700" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
         </svg>
       </button>
@@ -337,14 +316,14 @@
       <div class="flex-1 flex items-center gap-2 min-w-0 mx-2">
         <span id="mobile-status-dot" class="w-2 h-2 rounded-full bg-gray-400 flex-shrink-0"></span>
         <span id="mobile-label-name" class="text-sm font-medium text-gray-900 truncate">Untitled Label</span>
-        <button id="mobile-dither-preview-btn" class="p-2 bg-gray-100 text-gray-700 rounded-lg active:bg-gray-200 flex-shrink-0" title="Toggle Print Preview" aria-label="Toggle print preview">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <button id="mobile-dither-preview-btn" class="p-2 bg-gray-100 text-gray-700 rounded-lg active:bg-gray-200 flex-shrink-0" title="Print preview" aria-label="Print preview" aria-pressed="false">
+          <svg class="w-5 h-5" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>
           </svg>
         </button>
         <button id="mobile-print-btn" class="p-2 bg-blue-600 text-white rounded-lg active:bg-blue-700 flex-shrink-0" aria-label="Print">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <svg class="w-5 h-5" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/>
           </svg>
         </button>
@@ -352,8 +331,8 @@
 
       <!-- GitHub & Affordable Magic Links (far right) -->
       <div class="flex items-center gap-2 flex-shrink-0">
-        <a href="https://github.com/Alioun/phomymo" target="_blank" rel="noopener" class="p-1.5 text-gray-600 hover:text-gray-900 active:bg-gray-100 rounded-lg">
-          <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/></svg>
+        <a href="https://github.com/Alioun/phomymo" target="_blank" rel="noopener" class="p-1.5 text-gray-600 hover:text-gray-900 active:bg-gray-100 rounded-lg" aria-label="Source code on GitHub">
+          <svg class="w-5 h-5" aria-hidden="true" fill="currentColor" viewBox="0 0 24 24"><path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/></svg>
         </a>
       </div>
     </div>
@@ -381,46 +360,46 @@
           <svg class="field-chip-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z"/><path d="m14.5 12.5 2-2M11.5 9.5l2-2M8.5 6.5l2-2M17.5 15.5l2-2"/></svg>
           <span class="sr-only">Label size</span>
           <select id="label-size" class="field-chip-select">
-            <option value="12x40">12x40mm</option>
-            <option value="15x30">15x30mm</option>
-            <option value="20x30">20x30mm</option>
-            <option value="25x50">25x50mm</option>
-            <option value="30x20">30x20mm</option>
-            <option value="30x40">30x40mm</option>
-            <option value="40x30" selected>40x30mm</option>
-            <option value="40x60">40x60mm</option>
-            <option value="50x25">50x25mm</option>
-            <option value="50x30">50x30mm</option>
-            <option value="50x80">50x80mm</option>
-            <option value="60x40">60x40mm</option>
-            <option disabled>── Round Labels ──</option>
-            <option value="20mm Round">20mm Round</option>
-            <option value="30mm Round">30mm Round</option>
-            <option value="40mm Round">40mm Round</option>
-            <option value="50mm Round">50mm Round</option>
-            <option value="custom">Custom...</option>
-            <option value="multi-label">Multi-Label Roll...</option>
+            <option value="12x40">12 × 40 mm</option>
+            <option value="15x30">15 × 30 mm</option>
+            <option value="20x30">20 × 30 mm</option>
+            <option value="25x50">25 × 50 mm</option>
+            <option value="30x20">30 × 20 mm</option>
+            <option value="30x40">30 × 40 mm</option>
+            <option value="40x30" selected>40 × 30 mm</option>
+            <option value="40x60">40 × 60 mm</option>
+            <option value="50x25">50 × 25 mm</option>
+            <option value="50x30">50 × 30 mm</option>
+            <option value="50x80">50 × 80 mm</option>
+            <option value="60x40">60 × 40 mm</option>
+            <option disabled>── Round labels ──</option>
+            <option value="20mm Round">20 mm round</option>
+            <option value="30mm Round">30 mm round</option>
+            <option value="40mm Round">40 mm round</option>
+            <option value="50mm Round">50 mm round</option>
+            <option value="custom">Custom size…</option>
+            <option value="multi-label">Several labels across…</option>
           </select>
         </label>
         <!-- P12/A30 length adjust buttons (hidden by default, shown for tape printers) -->
         <div id="label-length-adjust" class="hidden flex items-center seg">
-          <button id="length-minus" class="seg-btn" data-tip="Shorter by 5 mm" aria-label="Decrease length by 5mm">−</button>
-          <button id="length-plus" class="seg-btn" data-tip="Longer by 5 mm" aria-label="Increase length by 5mm">+</button>
+          <button id="length-minus" class="seg-btn" data-tip="Shorter by 5 mm" aria-label="Shorter by 5 mm">−</button>
+          <button id="length-plus" class="seg-btn" data-tip="Longer by 5 mm" aria-label="Longer by 5 mm">+</button>
         </div>
         <!-- Tape width selector (hidden by default, shown for tape printers like P12/A30) -->
         <div id="tape-width-selector" class="hidden flex items-center gap-1.5">
-          <span class="text-xs text-gray-500">Tape</span>
+          <label for="tape-width" class="text-xs text-gray-500">Tape</label>
           <select id="tape-width" class="ctl-select">
-            <option value="12">12mm</option>
-            <option value="14">14mm</option>
-            <option value="15">15mm</option>
+            <option value="12">12 mm</option>
+            <option value="14">14 mm</option>
+            <option value="15">15 mm</option>
           </select>
         </div>
         <!-- Custom size inputs (hidden by default) -->
-        <div id="custom-size" class="hidden flex items-center gap-1.5">
-          <input type="number" id="custom-width" class="ctl-input w-16" placeholder="W" min="10" max="100" aria-label="Custom width in mm">
+        <div id="custom-size" class="hidden relative flex items-center gap-1.5">
+          <input type="number" id="custom-width" class="ctl-input w-16" placeholder="W" min="10" max="100" aria-label="Width in mm" aria-describedby="custom-size-error">
           <span id="custom-size-x" class="text-gray-400 text-xs">×</span>
-          <input type="number" id="custom-height" class="ctl-input w-16" placeholder="H" min="10" max="200" aria-label="Custom height in mm">
+          <input type="number" id="custom-height" class="ctl-input w-16" placeholder="H" min="10" max="200" aria-label="Height in mm" aria-describedby="custom-size-error">
           <span class="text-xs text-gray-400">mm</span>
           <label class="ctl-check">
             <input type="checkbox" id="custom-round">
@@ -430,6 +409,7 @@
             <input type="checkbox" id="custom-continuous">
             <span>Continuous</span>
           </label>
+          <p id="custom-size-error" class="field-error hidden absolute left-0 top-full z-30 whitespace-nowrap rounded-md border border-red-200 bg-white px-2 py-1 shadow-sm" role="alert"></p>
         </div>
       </div>
 
@@ -442,7 +422,7 @@
           <option value="ble">Bluetooth</option>
           <option value="usb">USB</option>
         </select>
-        <button id="connect-btn" class="btn btn-outline btn-connect">Connect</button>
+        <button id="connect-btn" class="btn btn-outline btn-connect"><span class="btn-label">Connect</span></button>
         <!-- Printer Info Button (shows when connected) -->
         <button id="printer-info-btn" class="hidden printer-pill" data-tip="Printer status" aria-label="Printer status">
           <div id="status-dot" class="status-dot bg-gray-400"></div>
@@ -455,8 +435,8 @@
 
       <!-- View & Print Controls -->
       <div class="flex items-center gap-1">
-        <button id="dither-preview-btn" class="icon-btn bg-gray-100 text-gray-700 rounded-l-lg" data-tip="Print preview (exact thermal output)" aria-label="Toggle print preview">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/></svg>
+        <button id="dither-preview-btn" class="icon-btn bg-gray-100 text-gray-700 rounded-l-lg" data-tip="Print preview" aria-label="Print preview" aria-pressed="false">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/></svg>
         </button>
         <button id="theme-toggle" class="icon-btn" data-tip="Theme: system" aria-label="Switch color theme">
           <svg class="theme-icon-light" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m-7.07-14.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
@@ -466,7 +446,7 @@
         <button id="print-settings-btn" class="icon-btn" data-tip="Print settings" aria-label="Print settings">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-9M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></svg>
         </button>
-        <button id="print-btn" class="btn btn-primary btn-print">Print</button>
+        <button id="print-btn" class="btn btn-primary btn-print"><span class="btn-label">Print</span></button>
       </div>
     </div>
   </header>
@@ -532,24 +512,24 @@
 
     <div class="toolbar-divider hidden" id="template-toolbar-divider"></div>
     <!-- Template Manage Data (shows when template fields detected) -->
-    <button id="template-toolbar-btn" class="hidden btn btn-soft-purple" data-tip="Manage template data">
+    <button id="template-toolbar-btn" class="hidden btn btn-soft-purple" data-tip="Fill fields from a spreadsheet">
       <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18"/><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18"/></svg>
-      <span id="template-toolbar-label">Manage Data</span>
+      <span id="template-toolbar-label">Edit data</span>
     </button>
 
     <div class="tool-group">
-      <button id="save-btn" class="btn btn-ghost" data-tip="Save to this browser">
+      <button id="save-btn" class="btn btn-ghost" data-tip="Save to this browser" aria-label="Save design">
         <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7M7 3v4a1 1 0 0 0 1 1h7"/></svg>
-        <span>Save</span>
+        <span class="btn-text">Save</span>
       </button>
-      <button id="load-btn" class="btn btn-ghost" data-tip="Open a saved design">
+      <button id="load-btn" class="btn btn-ghost" data-tip="Open a saved design" aria-label="Open a saved design">
         <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg>
-        <span>Open</span>
+        <span class="btn-text">Open</span>
       </button>
       <div class="relative">
-        <button id="export-btn" class="btn btn-ghost" aria-haspopup="menu" data-tip="Export as file">
+        <button id="export-btn" class="btn btn-ghost" aria-haspopup="menu" data-tip="Export as file" aria-label="Export">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
-          <span>Export</span>
+          <span class="btn-text">Export</span>
           <svg class="w-3 h-3 opacity-60" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
         </button>
         <div id="export-dropdown" class="hidden menu right-0 top-full mt-1.5 min-w-[180px]" role="menu">
@@ -568,43 +548,41 @@
   </div>
 
   <!-- Multi-Label Zone Toolbar (hidden by default, desktop only) -->
-  <div id="zone-toolbar" class="hidden desktop-only bg-gradient-to-r from-blue-50 to-indigo-50 border-b border-blue-200 px-2 sm:px-4 py-2 flex-shrink-0">
-    <div class="flex items-center gap-2 sm:gap-4 flex-wrap">
+  <div id="zone-toolbar" class="hidden desktop-only bg-blue-50 border-b border-blue-200 px-4 py-1.5 flex-shrink-0">
+    <div class="flex items-center gap-4 flex-wrap">
       <!-- Zone Info -->
       <div class="flex items-center gap-2">
-        <span class="text-xs font-semibold text-blue-700 uppercase tracking-wide">Multi-Label</span>
-        <span id="zone-config-summary" class="text-xs text-blue-600 bg-blue-100 px-2 py-0.5 rounded-full">4 × 10×20mm</span>
+        <span class="text-xs font-semibold text-blue-700">Side by side</span>
+        <span id="zone-config-summary" class="text-xs text-blue-700 bg-blue-100 px-2 py-0.5 rounded-full">4 × 10×20mm</span>
       </div>
 
-      <div class="w-px h-5 bg-blue-200"></div>
+      <div class="w-px h-5 bg-blue-200" aria-hidden="true"></div>
 
       <!-- Zone Selector -->
-      <div class="flex items-center gap-1">
-        <span class="text-xs text-blue-600 font-medium mr-1">Zone:</span>
+      <div class="flex items-center gap-1" role="group" aria-labelledby="zone-buttons-label">
+        <span id="zone-buttons-label" class="text-xs text-blue-700 font-medium mr-1">Label:</span>
         <div id="zone-buttons" class="flex gap-1">
           <!-- Zone buttons will be dynamically added here -->
         </div>
       </div>
 
-      <div class="w-px h-5 bg-blue-200"></div>
+      <div class="w-px h-5 bg-blue-200" aria-hidden="true"></div>
 
       <!-- Clone Controls -->
-      <div class="flex items-center gap-2">
-        <button id="clone-to-all-btn" class="px-2 py-1 text-xs font-medium text-blue-700 bg-blue-100 hover:bg-blue-200 rounded transition-colors">
-          Clone to All
-        </button>
-        <label class="flex items-center gap-1.5 cursor-pointer">
+      <div class="flex items-center gap-3">
+        <button id="clone-to-all-btn" class="btn btn-outline btn-sm">Copy to all labels</button>
+        <label class="flex items-center gap-1.5 cursor-pointer min-h-[24px]">
           <input type="checkbox" id="zone-clone-mode" class="w-3.5 h-3.5 rounded border-blue-300 text-blue-600 focus:ring-blue-500" checked>
-          <span class="text-xs text-blue-600">Auto-clone</span>
+          <span class="text-xs text-blue-700">Keep in sync</span>
         </label>
       </div>
 
       <div class="flex-1"></div>
 
       <!-- Exit Multi-Label -->
-      <button id="exit-multi-label-btn" class="px-2 py-1 text-xs font-medium text-gray-600 hover:text-gray-800 hover:bg-gray-100 rounded transition-colors flex items-center gap-1">
-        <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-        Exit Multi-Label
+      <button id="exit-multi-label-btn" class="btn btn-ghost btn-sm">
+        <svg class="w-3 h-3" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+        Back to one label
       </button>
     </div>
   </div>
@@ -674,9 +652,12 @@
     </nav>
 
     <!-- Canvas Area -->
-    <div class="canvas-stage flex-1 flex items-center justify-center p-3 sm:p-6 overflow-auto relative">
-      <div id="canvas-container" class="label-sheet rounded-lg transition-transform origin-center" style="touch-action: none;">
-        <canvas id="preview-canvas" class="cursor-crosshair rounded-lg" style="touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;"></canvas>
+    <div class="canvas-stage flex-1 flex min-w-0 min-h-0 relative">
+      <div id="preview-chip" class="stage-badge hidden">Print preview · 1-bit</div>
+      <div class="stage-scroll flex-1 flex min-w-0 min-h-0 overflow-auto p-3 sm:p-6">
+        <div id="canvas-container" class="label-sheet m-auto flex-none rounded-lg transition-transform origin-center" style="touch-action: none;">
+          <canvas id="preview-canvas" class="cursor-crosshair rounded-lg" style="touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;"></canvas>
+        </div>
       </div>
 
       <!-- Inline Text Editor Overlay -->
@@ -685,69 +666,67 @@
       <!-- Zoom Controls - Centered bottom (moves to top on mobile) -->
       <div id="zoom-controls" class="zoom-pill absolute z-40" role="group" aria-label="Zoom">
         <button id="zoom-out" class="icon-btn icon-btn-sm" data-tip="Zoom out" aria-label="Zoom out">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/></svg>
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/></svg>
         </button>
         <span id="zoom-level" class="zoom-level">100%</span>
         <button id="zoom-in" class="icon-btn icon-btn-sm" data-tip="Zoom in" aria-label="Zoom in">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5v14"/></svg>
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5v14"/></svg>
         </button>
         <span class="zoom-sep" aria-hidden="true"></span>
-        <button id="zoom-reset" class="zoom-text-btn tip-end" data-tip="Back to 100%">Reset</button>
+        <button id="zoom-reset" class="zoom-text-btn tip-end" data-tip="Fit label to view">Fit</button>
       </div>
 
       <!-- Mobile Properties Toggle Button (hidden - replaced by bottom sheet) -->
-      <button id="props-toggle" class="hidden fixed bottom-20 right-4 z-50 p-3 bg-gray-900 text-white rounded-full shadow-lg hover:bg-gray-800 transition-colors" title="Properties">
-        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"/></svg>
+      <button id="props-toggle" class="hidden fixed bottom-20 right-4 z-50 p-3 bg-gray-900 text-white rounded-full shadow-lg hover:bg-gray-800 transition-colors" title="Properties" aria-label="Properties">
+        <svg class="w-5 h-5" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"/></svg>
       </button>
     </div>
 
     <!-- Template Panel (shown when template button clicked) -->
-    <aside id="template-panel" class="hidden fixed md:relative inset-y-0 right-0 w-72 sm:w-64 bg-purple-50 border-l border-purple-200 flex-shrink-0 flex flex-col z-50 shadow-xl md:shadow-none">
+    <aside id="template-panel" class="hidden fixed md:relative inset-y-0 right-0 w-72 sm:w-64 bg-white border-l border-gray-200 flex-shrink-0 flex flex-col z-50 shadow-xl md:shadow-none" aria-labelledby="template-panel-title">
       <!-- Header -->
-      <div class="p-4 border-b border-purple-200 flex items-center justify-between">
+      <div class="px-4 py-3 border-b border-gray-200 flex items-center justify-between">
         <div class="flex items-center gap-2">
-          <svg class="w-4 h-4 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6zM16 13a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1h-2a1 1 0 01-1-1v-6z"/></svg>
-          <span class="text-sm font-semibold text-purple-900">Template</span>
+          <svg class="w-4 h-4 text-purple-600" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6zM16 13a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1h-2a1 1 0 01-1-1v-6z"/></svg>
+          <h2 id="template-panel-title" class="text-sm font-semibold text-gray-900">Template</h2>
         </div>
-        <button id="template-panel-close" class="text-purple-400 hover:text-purple-600">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+        <button id="template-panel-close" class="icon-btn icon-btn-sm" aria-label="Close">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
         </button>
       </div>
 
       <!-- Content -->
-      <div class="flex-1 overflow-y-auto p-4">
+      <div class="flex-1 overflow-y-auto">
         <!-- Fields Section -->
-        <div class="mb-4">
+        <section class="p-4 border-b border-gray-200">
           <div class="flex items-center justify-between mb-2">
-            <span class="text-xs font-semibold text-purple-700 uppercase tracking-wide">Fields Detected</span>
-            <span id="template-field-count" class="text-xs text-purple-600 font-medium bg-purple-100 px-2 py-0.5 rounded-full">0</span>
+            <h3 class="section-title">Fields in this design</h3>
+            <span id="template-field-count" class="text-xs text-gray-600 font-medium bg-gray-100 px-2 py-0.5 rounded-full tabular-nums">0</span>
           </div>
           <div id="template-field-tags" class="flex flex-wrap gap-1.5 text-xs">
-            <span class="text-purple-400 italic">None</span>
+            <span class="text-gray-500">Type {{Name}} in any text, barcode or QR to add a field.</span>
           </div>
-        </div>
+        </section>
 
         <!-- Data Section -->
-        <div class="mb-4">
+        <section class="p-4">
           <div class="flex items-center justify-between mb-2">
-            <span class="text-xs font-semibold text-purple-700 uppercase tracking-wide">Data Records</span>
-            <span id="template-data-count" class="text-xs text-purple-600">0</span>
+            <h3 class="section-title">Rows</h3>
+            <span id="template-data-count" class="text-xs text-gray-600 tabular-nums">0</span>
           </div>
-          <button id="template-manage-data" class="w-full px-3 py-2 bg-white hover:bg-purple-100 text-purple-700 border border-purple-200 rounded-lg text-sm font-medium">
-            Manage Data
-          </button>
-        </div>
+          <button id="template-manage-data" class="btn btn-outline w-full">Edit data</button>
+        </section>
       </div>
 
       <!-- Actions Footer -->
-      <div class="p-4 border-t border-purple-200 flex flex-col gap-2">
-        <button id="template-quick-preview" class="w-full px-3 py-2 bg-white hover:bg-purple-100 text-purple-700 border border-purple-200 rounded-lg text-sm font-medium flex items-center justify-center gap-2">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
-          Preview Labels
+      <div class="p-4 border-t border-gray-200 flex flex-col gap-2">
+        <button id="template-quick-preview" class="btn btn-outline w-full">
+          <svg class="w-4 h-4" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+          Preview labels
         </button>
-        <button id="template-quick-print" class="w-full px-3 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-sm font-medium flex items-center justify-center gap-2">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
-          Print All (<span id="template-print-count">0</span>)
+        <button id="template-quick-print" class="btn btn-primary w-full">
+          <svg class="w-4 h-4" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
+          <span>Print all (<span id="template-print-count">0</span>)</span>
         </button>
       </div>
     </aside>
@@ -756,10 +735,10 @@
     <div id="props-backdrop"></div>
 
     <!-- Properties Panel -->
-    <aside id="props-panel" class="inspector fixed md:relative inset-y-0 right-0 w-80 bg-white border-l border-gray-200 overflow-y-auto flex-shrink-0 z-50 transform translate-x-full md:translate-x-0 transition-transform duration-300 ease-in-out shadow-xl md:shadow-none">
+    <aside id="props-panel" class="inspector fixed md:relative inset-y-0 right-0 w-80 bg-white border-l border-gray-200 overflow-y-auto flex-shrink-0 z-50 transform translate-x-full md:translate-x-0 transition-transform duration-300 ease-in-out shadow-xl md:shadow-none" aria-labelledby="props-title">
       <!-- Mobile Close Button -->
-      <button id="props-close" class="md:hidden absolute top-3 right-3 p-1 text-gray-400 hover:text-gray-600">
-        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+      <button id="props-close" class="md:hidden absolute top-3 right-3 p-1 text-gray-500 hover:text-gray-700" aria-label="Close">
+        <svg class="w-5 h-5" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
       </button>
       <div class="inspector-head">
         <h2 id="props-title" class="inspector-title">Properties</h2>
@@ -772,7 +751,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4.04 4.85a.6.6 0 0 1 .81-.81l15.2 6.2a.6.6 0 0 1-.05 1.12l-5.82 1.8a2 2 0 0 0-1.32 1.32l-1.8 5.82a.6.6 0 0 1-1.12.05z"/></svg>
         </div>
         <p class="inspector-empty-title">Nothing selected</p>
-        <p class="inspector-empty-text">Pick something on the label to edit it, or add an element from the left.</p>
+        <p class="inspector-empty-text">Select something on the label to edit it, or add text, a QR code or a barcode from the left.</p>
         <ul class="inspector-tips">
           <li><kbd>Shift</kbd> + click selects several</li>
           <li>Double-click text to type on the label</li>
@@ -788,35 +767,35 @@
           <!-- Position & Size: X, Y, W, H in a single row -->
           <div class="grid grid-cols-4 gap-1.5">
             <div>
-              <label class="text-[10px] text-gray-400 uppercase tracking-wide">X</label>
-              <input type="number" id="prop-x" class="w-full px-1.5 py-1 text-xs border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-400">
+              <label for="prop-x" class="text-[10px] text-gray-400 uppercase tracking-wide">X</label>
+              <input type="number" id="prop-x" aria-label="X position (dots)" class="w-full px-1.5 py-1 text-xs border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-400">
             </div>
             <div>
-              <label class="text-[10px] text-gray-400 uppercase tracking-wide">Y</label>
-              <input type="number" id="prop-y" class="w-full px-1.5 py-1 text-xs border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-400">
+              <label for="prop-y" class="text-[10px] text-gray-400 uppercase tracking-wide">Y</label>
+              <input type="number" id="prop-y" aria-label="Y position (dots)" class="w-full px-1.5 py-1 text-xs border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-400">
             </div>
             <div>
-              <label class="text-[10px] text-gray-400 uppercase tracking-wide">W</label>
-              <input type="number" id="prop-width" class="w-full px-1.5 py-1 text-xs border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-400" min="10">
+              <label for="prop-width" class="text-[10px] text-gray-400 uppercase tracking-wide">W</label>
+              <input type="number" id="prop-width" aria-label="Width (dots)" class="w-full px-1.5 py-1 text-xs border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-400" min="10">
             </div>
             <div>
-              <label class="text-[10px] text-gray-400 uppercase tracking-wide">H</label>
-              <input type="number" id="prop-height" class="w-full px-1.5 py-1 text-xs border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-400" min="10">
+              <label for="prop-height" class="text-[10px] text-gray-400 uppercase tracking-wide">H</label>
+              <input type="number" id="prop-height" aria-label="Height (dots)" class="w-full px-1.5 py-1 text-xs border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-400" min="10">
             </div>
           </div>
           <!-- Rotation & Layer on same row -->
           <div class="grid grid-cols-2 gap-3">
             <div>
-              <label class="text-[10px] text-gray-400 uppercase tracking-wide">Rotation</label>
-              <div class="flex items-center gap-1">
-                <input type="number" id="prop-rotation" class="w-full px-1.5 py-1 text-xs border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-400" min="0" max="360" step="15">
-                <span class="text-[10px] text-gray-400">°</span>
+              <label for="prop-rotation" class="text-[10px] text-gray-400 uppercase tracking-wide">Rotation</label>
+              <div class="relative">
+                <input type="number" id="prop-rotation" aria-label="Rotation (degrees)" class="unit-input w-full pl-1.5 pr-5 py-1 text-xs border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-400" min="0" max="360" step="15">
+                <span class="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-gray-500" aria-hidden="true">°</span>
               </div>
             </div>
             <div>
               <label class="text-[10px] text-gray-400 uppercase tracking-wide">Layer</label>
-              <div class="text-xs text-gray-600 py-1 px-1.5">
-                <span id="prop-layer" class="font-medium">1</span><span class="text-gray-400"> / <span id="prop-layer-total">1</span></span>
+              <div class="h-[30px] flex items-center px-2 rounded-[7px] bg-gray-50 text-xs text-gray-700 tabular-nums">
+                <span id="prop-layer" class="font-medium">1</span><span class="text-gray-500">&nbsp;of&nbsp;<span id="prop-layer-total">1</span></span>
               </div>
             </div>
           </div>
@@ -829,14 +808,11 @@
           <!-- Text Content -->
           <div>
             <div class="flex items-center justify-between mb-1">
-              <label class="text-[10px] text-gray-400 uppercase tracking-wide">Text</label>
-              <div class="flex items-center gap-2">
+              <label for="prop-text-content" class="text-[10px] text-gray-400 uppercase tracking-wide">Text</label>
+              <div class="flex items-center gap-1">
                 <!-- Insert Expression Button -->
                 <div class="relative">
-                  <button id="insert-expr-text" class="text-[10px] text-blue-600 hover:text-blue-800 font-medium flex items-center gap-0.5" title="Insert date/time expression">
-                    <svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                    [[Date/Time]]
-                  </button>
+                  <button id="insert-expr-text" type="button" aria-haspopup="menu" class="min-h-[24px] inline-flex items-center px-1.5 rounded text-[11px] text-blue-700 hover:text-blue-800 hover:bg-blue-50 font-medium" title="Insert today's date or time, filled in when you print">+ Date</button>
                   <div id="expr-dropdown-text" class="hidden absolute right-0 top-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg z-50 min-w-[160px] py-1">
                     <button data-expr="[[date]]" class="expr-option w-full px-3 py-1.5 text-left text-xs hover:bg-gray-100">[[date]] - Date</button>
                     <button data-expr="[[time]]" class="expr-option w-full px-3 py-1.5 text-left text-xs hover:bg-gray-100">[[time]] - Time</button>
@@ -849,26 +825,23 @@
                 </div>
                 <!-- Insert Field Button -->
                 <div class="relative">
-                  <button id="insert-field-text" class="text-[10px] text-purple-600 hover:text-purple-800 font-medium flex items-center gap-0.5" title="Insert template field">
-                    <svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-                    {{Field}}
-                  </button>
-                  <div id="field-dropdown-text" class="hidden absolute right-0 top-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg z-50 min-w-[140px]">
+                  <button id="insert-field-text" type="button" aria-haspopup="menu" class="min-h-[24px] inline-flex items-center px-1.5 rounded text-[11px] text-purple-700 hover:text-purple-800 hover:bg-purple-50 font-medium" title="Insert a {{field}} filled from your data">+ Field</button>
+                  <div id="field-dropdown-text" class="hidden absolute right-0 top-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg z-50 min-w-[160px]">
                     <div class="p-2 border-b border-gray-100">
-                      <input type="text" id="new-field-text" class="w-full px-2 py-1 text-xs border border-gray-200 rounded" placeholder="New field name...">
+                      <input type="text" id="new-field-text" aria-label="New field name" class="w-full px-2 py-1 text-xs border border-gray-200 rounded" placeholder="New field, then Enter">
                     </div>
                     <div id="field-list-text" class="max-h-32 overflow-y-auto"></div>
                   </div>
                 </div>
               </div>
             </div>
-            <textarea id="prop-text-content" class="w-full px-2 py-1.5 text-sm border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-400 h-16 resize-none" placeholder="Enter text..."></textarea>
+            <textarea id="prop-text-content" class="w-full px-2 py-1.5 text-sm border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-400 h-16 resize-none" placeholder="Type your label text"></textarea>
           </div>
 
           <!-- Font & Size on same row -->
           <div class="grid grid-cols-3 gap-1.5">
-            <div class="col-span-2">
-              <label class="text-[10px] text-gray-400 uppercase tracking-wide">Font</label>
+            <div class="col-span-2 flex flex-col">
+              <label for="prop-font-family" class="text-[10px] text-gray-400 uppercase tracking-wide">Font</label>
               <select id="prop-font-family" class="w-full px-1.5 py-1 text-xs border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-400">
                 <optgroup label="Sans-Serif">
                   <option value="Inter, sans-serif">Inter</option>
@@ -896,12 +869,12 @@
                   <option value="Comic Sans MS, cursive">Comic Sans</option>
                 </optgroup>
               </select>
-              <button id="add-system-fonts-btn" class="hidden w-full mt-1 px-1.5 py-0.5 text-[10px] text-blue-600 hover:text-blue-800 hover:bg-blue-50 rounded transition-colors">
-                + Add System Fonts
+              <button id="add-system-fonts-btn" type="button" class="hidden self-start mt-1 min-h-[24px] inline-flex items-center px-1 text-left text-[11px] text-blue-700 hover:text-blue-800 hover:bg-blue-50 rounded transition-colors">
+                + Add system fonts
               </button>
             </div>
             <div>
-              <label class="text-[10px] text-gray-400 uppercase tracking-wide">Size</label>
+              <label for="prop-font-size" class="text-[10px] text-gray-400 uppercase tracking-wide">Size</label>
               <input type="number" id="prop-font-size" class="w-full px-1.5 py-1 text-xs border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-400 text-center" min="6" max="200" value="24">
             </div>
           </div>
@@ -910,66 +883,66 @@
           <div class="grid grid-cols-3 gap-1.5">
             <div>
               <label class="text-[10px] text-gray-400 uppercase tracking-wide">Style</label>
-              <div class="flex border border-gray-200 rounded overflow-hidden">
-                <button id="style-bold" class="style-btn flex-1 py-1 hover:bg-gray-100 transition-colors font-bold text-xs" title="Bold">B</button>
-                <button id="style-italic" class="style-btn flex-1 py-1 hover:bg-gray-100 transition-colors italic text-xs border-l border-gray-200" title="Italic">I</button>
-                <button id="style-underline" class="style-btn flex-1 py-1 hover:bg-gray-100 transition-colors underline text-xs border-l border-gray-200" title="Underline">U</button>
+              <div class="flex border border-gray-200 rounded overflow-hidden" role="group" aria-label="Text style">
+                <button id="style-bold" class="style-btn flex-1 py-1 hover:bg-gray-100 transition-colors font-bold text-xs" title="Bold" aria-label="Bold" aria-pressed="false">B</button>
+                <button id="style-italic" class="style-btn flex-1 py-1 hover:bg-gray-100 transition-colors italic text-xs border-l border-gray-200" title="Italic" aria-label="Italic" aria-pressed="false">I</button>
+                <button id="style-underline" class="style-btn flex-1 py-1 hover:bg-gray-100 transition-colors underline text-xs border-l border-gray-200" title="Underline" aria-label="Underline" aria-pressed="false">U</button>
               </div>
             </div>
             <div>
               <label class="text-[10px] text-gray-400 uppercase tracking-wide">Color</label>
-              <div class="flex border border-gray-200 rounded overflow-hidden">
-                <button data-color="black" class="color-btn flex-1 py-1 hover:bg-gray-50" title="Black text">
+              <div class="flex border border-gray-200 rounded overflow-hidden" role="radiogroup" aria-label="Text color">
+                <button data-color="black" class="color-btn flex-1 py-1 hover:bg-gray-50" title="Black text" role="radio" aria-checked="false" aria-label="Black text">
                   <span class="block w-3 h-3 mx-auto rounded-sm border border-gray-300 bg-ink"></span>
                 </button>
-                <button data-color="white" class="color-btn flex-1 py-1 hover:bg-gray-50 border-l border-gray-200" title="White text">
+                <button data-color="white" class="color-btn flex-1 py-1 hover:bg-gray-50 border-l border-gray-200" title="White text" role="radio" aria-checked="false" aria-label="White text">
                   <span class="block w-3 h-3 mx-auto rounded-sm border border-gray-300 bg-paper"></span>
                 </button>
               </div>
             </div>
             <div>
-              <label class="text-[10px] text-gray-400 uppercase tracking-wide">BG</label>
-              <div class="flex border border-gray-200 rounded overflow-hidden">
-                <button data-bg="transparent" class="bg-btn flex-1 py-1 hover:bg-gray-50" title="Transparent">
+              <label class="text-[10px] text-gray-400 uppercase tracking-wide">Fill</label>
+              <div class="flex border border-gray-200 rounded overflow-hidden" role="radiogroup" aria-label="Text background">
+                <button data-bg="transparent" class="bg-btn flex-1 py-1 hover:bg-gray-50" title="No fill" role="radio" aria-checked="false" aria-label="No fill">
                   <span class="block w-3 h-3 mx-auto rounded-sm border border-gray-300" style="background-image: linear-gradient(45deg, #ccc 25%, transparent 25%), linear-gradient(-45deg, #ccc 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #ccc 75%), linear-gradient(-45deg, transparent 75%, #ccc 75%); background-size: 4px 4px; background-position: 0 0, 0 2px, 2px -2px, -2px 0px;"></span>
                 </button>
-                <button data-bg="white" class="bg-btn flex-1 py-1 hover:bg-gray-50 border-l border-gray-200" title="White">
+                <button data-bg="white" class="bg-btn flex-1 py-1 hover:bg-gray-50 border-l border-gray-200" title="White fill" role="radio" aria-checked="false" aria-label="White fill">
                   <span class="block w-3 h-3 mx-auto rounded-sm border border-gray-300 bg-paper"></span>
                 </button>
-                <button data-bg="black" class="bg-btn flex-1 py-1 hover:bg-gray-50 border-l border-gray-200" title="Black">
+                <button data-bg="black" class="bg-btn flex-1 py-1 hover:bg-gray-50 border-l border-gray-200" title="Black fill" role="radio" aria-checked="false" aria-label="Black fill">
                   <span class="block w-3 h-3 mx-auto rounded-sm border border-gray-300 bg-ink"></span>
                 </button>
               </div>
             </div>
           </div>
 
-          <!-- H-Align & V-Align on same row -->
+          <!-- Align & Vertical on same row -->
           <div class="grid grid-cols-2 gap-2">
             <div>
-              <label class="text-[10px] text-gray-400 uppercase tracking-wide">H-Align</label>
-              <div class="flex border border-gray-200 rounded overflow-hidden">
-                <button data-align="left" class="align-btn flex-1 py-1 hover:bg-gray-50" title="Left">
-                  <svg class="w-3 h-3 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h10M4 18h14"/></svg>
+              <label class="text-[10px] text-gray-400 uppercase tracking-wide">Align</label>
+              <div class="flex border border-gray-200 rounded overflow-hidden" role="radiogroup" aria-label="Horizontal alignment">
+                <button data-align="left" class="align-btn flex-1 py-1 hover:bg-gray-50" title="Left" role="radio" aria-checked="false" aria-label="Align left">
+                  <svg class="w-3 h-3 mx-auto" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h10M4 18h14"/></svg>
                 </button>
-                <button data-align="center" class="align-btn flex-1 py-1 hover:bg-gray-50 border-l border-gray-200" title="Center">
-                  <svg class="w-3 h-3 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M7 12h10M5 18h14"/></svg>
+                <button data-align="center" class="align-btn flex-1 py-1 hover:bg-gray-50 border-l border-gray-200" title="Center" role="radio" aria-checked="false" aria-label="Align center">
+                  <svg class="w-3 h-3 mx-auto" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M7 12h10M5 18h14"/></svg>
                 </button>
-                <button data-align="right" class="align-btn flex-1 py-1 hover:bg-gray-50 border-l border-gray-200" title="Right">
-                  <svg class="w-3 h-3 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M10 12h10M6 18h14"/></svg>
+                <button data-align="right" class="align-btn flex-1 py-1 hover:bg-gray-50 border-l border-gray-200" title="Right" role="radio" aria-checked="false" aria-label="Align right">
+                  <svg class="w-3 h-3 mx-auto" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M10 12h10M6 18h14"/></svg>
                 </button>
               </div>
             </div>
             <div>
-              <label class="text-[10px] text-gray-400 uppercase tracking-wide">V-Align</label>
-              <div class="flex border border-gray-200 rounded overflow-hidden">
-                <button data-valign="top" class="valign-btn flex-1 py-1 hover:bg-gray-50" title="Top">
-                  <svg class="w-3 h-3 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4h16M12 8v12"/></svg>
+              <label class="text-[10px] text-gray-400 uppercase tracking-wide">Vertical</label>
+              <div class="flex border border-gray-200 rounded overflow-hidden" role="radiogroup" aria-label="Vertical alignment">
+                <button data-valign="top" class="valign-btn flex-1 py-1 hover:bg-gray-50" title="Top" role="radio" aria-checked="false" aria-label="Top">
+                  <svg class="w-3 h-3 mx-auto" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4h16M12 8v12"/></svg>
                 </button>
-                <button data-valign="middle" class="valign-btn flex-1 py-1 hover:bg-gray-50 border-l border-gray-200" title="Middle">
-                  <svg class="w-3 h-3 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 12h16"/></svg>
+                <button data-valign="middle" class="valign-btn flex-1 py-1 hover:bg-gray-50 border-l border-gray-200" title="Middle" role="radio" aria-checked="false" aria-label="Middle">
+                  <svg class="w-3 h-3 mx-auto" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 12h16"/></svg>
                 </button>
-                <button data-valign="bottom" class="valign-btn flex-1 py-1 hover:bg-gray-50 border-l border-gray-200" title="Bottom">
-                  <svg class="w-3 h-3 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v12M4 20h16"/></svg>
+                <button data-valign="bottom" class="valign-btn flex-1 py-1 hover:bg-gray-50 border-l border-gray-200" title="Bottom" role="radio" aria-checked="false" aria-label="Bottom">
+                  <svg class="w-3 h-3 mx-auto" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v12M4 20h16"/></svg>
                 </button>
               </div>
             </div>
@@ -977,15 +950,15 @@
 
           <!-- Text Options - compact row -->
           <div class="flex flex-wrap gap-x-3 gap-y-1 pt-1">
-            <label class="flex items-center gap-1 cursor-pointer text-[11px] text-gray-600">
+            <label for="prop-no-wrap" class="flex items-center gap-1 cursor-pointer text-[11px] text-gray-600 min-h-[24px]">
               <input type="checkbox" id="prop-no-wrap" class="w-3 h-3 rounded border-gray-300">
               No wrap
             </label>
-            <label class="flex items-center gap-1 cursor-pointer text-[11px] text-gray-600">
+            <label for="prop-clip-overflow" class="flex items-center gap-1 cursor-pointer text-[11px] text-gray-600 min-h-[24px]">
               <input type="checkbox" id="prop-clip-overflow" class="w-3 h-3 rounded border-gray-300">
               Clip
             </label>
-            <label class="flex items-center gap-1 cursor-pointer text-[11px] text-gray-600">
+            <label for="prop-auto-scale" class="flex items-center gap-1 cursor-pointer text-[11px] text-gray-600 min-h-[24px]">
               <input type="checkbox" id="prop-auto-scale" class="w-3 h-3 rounded border-gray-300">
               Auto-fit
             </label>
@@ -995,44 +968,44 @@
         <!-- Image Properties -->
         <div id="props-image" class="hidden space-y-2">
           <div>
-            <label class="text-[10px] text-gray-400 uppercase tracking-wide">Scale</label>
+            <label for="prop-image-scale" class="text-[10px] text-gray-400 uppercase tracking-wide">Scale</label>
             <div class="flex items-center gap-1.5">
               <input type="range" id="prop-image-scale" min="10" max="200" value="100" class="flex-1">
-              <input type="number" id="prop-image-scale-input" min="10" max="200" value="100" class="w-12 px-1.5 py-1 text-xs border border-gray-200 rounded text-center">
-              <span class="text-[10px] text-gray-400">%</span>
+              <input type="number" id="prop-image-scale-input" min="10" max="200" value="100" aria-label="Scale (%)" class="w-12 px-1.5 py-1 text-xs border border-gray-200 rounded text-center">
+              <span class="text-[10px] text-gray-400" aria-hidden="true">%</span>
             </div>
           </div>
           <div class="flex items-center justify-between">
-            <label class="flex items-center gap-1.5 cursor-pointer text-[11px] text-gray-600">
+            <label for="prop-image-lock-ratio" class="flex items-center gap-1.5 cursor-pointer text-[11px] text-gray-600 min-h-[24px]">
               <input type="checkbox" id="prop-image-lock-ratio" checked class="w-3 h-3 rounded border-gray-300">
               Lock aspect ratio
             </label>
             <div class="flex gap-1">
-              <button id="prop-image-reset" class="px-2 py-1 text-[10px] border border-gray-200 rounded hover:bg-gray-50">Reset</button>
-              <button id="prop-replace-image" class="px-2 py-1 text-[10px] border border-gray-200 rounded hover:bg-gray-50">Replace</button>
+              <button id="prop-image-reset" class="min-h-[24px] px-2 py-1 text-[11px] border border-gray-200 rounded hover:bg-gray-50" title="Back to the original size">Reset</button>
+              <button id="prop-replace-image" class="min-h-[24px] px-2 py-1 text-[11px] border border-gray-200 rounded hover:bg-gray-50">Replace</button>
             </div>
           </div>
           <div>
-            <label class="text-[10px] text-gray-400 uppercase tracking-wide">Dithering</label>
+            <label for="prop-image-dither" class="text-[10px] text-gray-400 uppercase tracking-wide">Shading</label>
             <select id="prop-image-dither" class="w-full px-1.5 py-1 text-xs border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-400">
-              <option value="none">None (Threshold)</option>
-              <option value="ordered">Ordered (Bayer)</option>
-              <option value="atkinson">Atkinson</option>
-              <option value="floyd-steinberg" selected>Floyd-Steinberg</option>
+              <option value="none">Off: solid black and white</option>
+              <option value="ordered">Pattern: crisp grid</option>
+              <option value="atkinson">Smooth: high contrast</option>
+              <option value="floyd-steinberg" selected>Smooth: best for photos</option>
             </select>
           </div>
           <div>
-            <label class="text-[10px] text-gray-400 uppercase tracking-wide">Brightness</label>
+            <label for="prop-image-brightness" class="text-[10px] text-gray-400 uppercase tracking-wide">Brightness</label>
             <div class="flex items-center gap-1.5">
               <input type="range" id="prop-image-brightness" min="-100" max="100" value="0" class="flex-1">
-              <input type="number" id="prop-image-brightness-input" min="-100" max="100" value="0" class="w-12 px-1.5 py-1 text-xs border border-gray-200 rounded text-center">
+              <input type="number" id="prop-image-brightness-input" min="-100" max="100" value="0" aria-label="Brightness" class="w-12 px-1.5 py-1 text-xs border border-gray-200 rounded text-center">
             </div>
           </div>
           <div>
-            <label class="text-[10px] text-gray-400 uppercase tracking-wide">Contrast</label>
+            <label for="prop-image-contrast" class="text-[10px] text-gray-400 uppercase tracking-wide">Contrast</label>
             <div class="flex items-center gap-1.5">
               <input type="range" id="prop-image-contrast" min="-100" max="100" value="0" class="flex-1">
-              <input type="number" id="prop-image-contrast-input" min="-100" max="100" value="0" class="w-12 px-1.5 py-1 text-xs border border-gray-200 rounded text-center">
+              <input type="number" id="prop-image-contrast-input" min="-100" max="100" value="0" aria-label="Contrast" class="w-12 px-1.5 py-1 text-xs border border-gray-200 rounded text-center">
             </div>
           </div>
           <input type="file" id="prop-image-input" accept="image/*,.pdf" class="hidden">
@@ -1042,15 +1015,12 @@
         <div id="props-barcode" class="hidden space-y-2">
           <div>
             <div class="flex items-center justify-between mb-1">
-              <label class="text-[10px] text-gray-400 uppercase tracking-wide">Data</label>
+              <label for="prop-barcode-data" class="text-[10px] text-gray-400 uppercase tracking-wide">Data</label>
               <div class="relative">
-                <button id="insert-field-barcode" class="text-[10px] text-purple-600 hover:text-purple-800 font-medium flex items-center gap-0.5" title="Insert template field">
-                  <svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-                  {{Field}}
-                </button>
-                <div id="field-dropdown-barcode" class="hidden absolute right-0 top-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg z-50 min-w-[140px]">
+                <button id="insert-field-barcode" type="button" aria-haspopup="menu" class="min-h-[24px] inline-flex items-center px-1.5 rounded text-[11px] text-purple-700 hover:text-purple-800 hover:bg-purple-50 font-medium" title="Insert a {{field}} filled from your data">+ Field</button>
+                <div id="field-dropdown-barcode" class="hidden absolute right-0 top-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg z-50 min-w-[160px]">
                   <div class="p-2 border-b border-gray-100">
-                    <input type="text" id="new-field-barcode" class="w-full px-2 py-1 text-xs border border-gray-200 rounded" placeholder="New field name...">
+                    <input type="text" id="new-field-barcode" aria-label="New field name" class="w-full px-2 py-1 text-xs border border-gray-200 rounded" placeholder="New field, then Enter">
                   </div>
                   <div id="field-list-barcode" class="max-h-32 overflow-y-auto"></div>
                 </div>
@@ -1059,7 +1029,7 @@
             <input type="text" id="prop-barcode-data" class="w-full px-2 py-1.5 text-sm border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-400" placeholder="Enter barcode data">
           </div>
           <div>
-            <label class="text-[10px] text-gray-400 uppercase tracking-wide">Format</label>
+            <label for="prop-barcode-format" class="text-[10px] text-gray-400 uppercase tracking-wide">Format</label>
             <select id="prop-barcode-format" class="w-full px-1.5 py-1 text-xs border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-400">
               <option value="CODE128">CODE128</option>
               <option value="EAN13">EAN-13</option>
@@ -1067,7 +1037,7 @@
             </select>
           </div>
           <div class="flex items-center">
-            <label class="flex items-center gap-1.5 cursor-pointer text-[11px] text-gray-600">
+            <label for="prop-barcode-showtext" class="flex items-center gap-1.5 cursor-pointer text-[11px] text-gray-600 min-h-[24px]">
               <input type="checkbox" id="prop-barcode-showtext" checked class="w-3 h-3 rounded border-gray-300">
               Show text below barcode
             </label>
@@ -1075,10 +1045,10 @@
           <div id="barcode-text-options" class="pt-1 border-t border-gray-100 mt-2">
             <div class="flex items-center gap-3">
               <div class="flex items-center gap-1.5">
-                <label class="text-[10px] text-gray-400 uppercase tracking-wide">Text Size</label>
+                <label for="prop-barcode-fontsize" class="text-[10px] text-gray-400 uppercase tracking-wide">Text size</label>
                 <input type="number" id="prop-barcode-fontsize" value="12" class="w-14 px-1.5 py-1 text-xs border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-400">
               </div>
-              <label class="flex items-center gap-1.5 cursor-pointer text-[11px] text-gray-600">
+              <label for="prop-barcode-bold" class="flex items-center gap-1.5 cursor-pointer text-[11px] text-gray-600 min-h-[24px]">
                 <input type="checkbox" id="prop-barcode-bold" class="w-3 h-3 rounded border-gray-300">
                 Bold
               </label>
@@ -1090,26 +1060,20 @@
         <div id="props-qr" class="hidden space-y-2">
           <!-- Content type -->
           <div>
-            <div class="flex items-center justify-between mb-1">
-              <label class="text-[10px] text-gray-400 uppercase tracking-wide">Content</label>
-              <button id="qr-raw-toggle" type="button" aria-pressed="false" class="text-[10px] text-gray-500 hover:text-gray-800 font-medium px-1 rounded" title="Raw mode: hide the form and edit the encoded payload directly">Raw</button>
-            </div>
-            <div id="qr-type-picker" class="grid grid-cols-3 gap-1" role="radiogroup" aria-label="QR content type"></div>
+            <label id="qr-type-label" class="text-[10px] text-gray-400 uppercase tracking-wide">Content</label>
+            <div id="qr-type-picker" class="grid grid-cols-3 gap-1" role="radiogroup" aria-labelledby="qr-type-label"></div>
           </div>
           <!-- Type-specific fields (generated from qr.js field definitions) -->
           <div id="qr-content-form" class="space-y-1.5"></div>
-          <!-- Encoded payload -->
-          <div>
+          <!-- Encoded text: the editor for the Text type and for raw mode, and where {{fields}} go -->
+          <div id="qr-payload">
             <div class="flex items-center justify-between mb-1">
-              <label for="prop-qr-data" id="qr-data-label" class="text-[10px] text-gray-400 uppercase tracking-wide">Payload</label>
+              <label for="prop-qr-data" id="qr-data-label" class="text-[10px] text-gray-400 uppercase tracking-wide">Encoded text</label>
               <div class="relative">
-                <button id="insert-field-qr" class="text-[10px] text-purple-600 hover:text-purple-800 font-medium flex items-center gap-0.5" title="Insert template field">
-                  <svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-                  {{Field}}
-                </button>
-                <div id="field-dropdown-qr" class="hidden absolute right-0 top-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg z-50 min-w-[140px]">
+                <button id="insert-field-qr" type="button" aria-haspopup="menu" class="min-h-[24px] inline-flex items-center px-1.5 rounded text-[11px] text-purple-700 hover:text-purple-800 hover:bg-purple-50 font-medium" title="Insert a {{field}} filled from your data">+ Field</button>
+                <div id="field-dropdown-qr" class="hidden absolute right-0 top-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg z-50 min-w-[160px]">
                   <div class="p-2 border-b border-gray-100">
-                    <input type="text" id="new-field-qr" class="w-full px-2 py-1 text-xs border border-gray-200 rounded" placeholder="New field name...">
+                    <input type="text" id="new-field-qr" aria-label="New field name" class="w-full px-2 py-1 text-xs border border-gray-200 rounded" placeholder="New field, then Enter">
                   </div>
                   <div id="field-list-qr" class="max-h-32 overflow-y-auto"></div>
                 </div>
@@ -1125,22 +1089,14 @@
             </div>
             <div id="qr-info-detail" class="text-[10px] text-gray-400 mt-0.5"></div>
             <ul id="qr-info-hints" class="text-[10px] text-gray-500 mt-1 space-y-0.5 list-disc pl-3.5"></ul>
+            <button id="qr-fix-size" type="button" class="btn btn-outline btn-sm hidden mt-1.5">Make it scannable</button>
           </div>
           <!-- Appearance -->
           <div class="pt-2 mt-1 border-t border-gray-100 space-y-2">
-            <div class="text-[10px] text-gray-400 uppercase tracking-wide font-medium">Appearance</div>
-            <div>
-              <label class="text-[10px] text-gray-400 uppercase tracking-wide">Error correction</label>
-              <div id="qr-ecc" class="flex border border-gray-200 rounded overflow-hidden" role="radiogroup" aria-label="Error correction level">
-                <button type="button" data-ecc="L" class="qr-ecc-btn flex-1 py-1 text-[11px] hover:bg-gray-50" title="L: recovers ~7% damage. Smallest code, biggest modules.">L</button>
-                <button type="button" data-ecc="M" class="qr-ecc-btn flex-1 py-1 text-[11px] hover:bg-gray-50 border-l border-gray-200" title="M: recovers ~15% damage. Good default.">M</button>
-                <button type="button" data-ecc="Q" class="qr-ecc-btn flex-1 py-1 text-[11px] hover:bg-gray-50 border-l border-gray-200" title="Q: recovers ~25% damage.">Q</button>
-                <button type="button" data-ecc="H" class="qr-ecc-btn flex-1 py-1 text-[11px] hover:bg-gray-50 border-l border-gray-200" title="H: recovers ~30% damage. Needed for logos; largest code.">H</button>
-              </div>
-            </div>
+            <h3 class="section-title">Appearance</h3>
             <div class="grid grid-cols-2 gap-2">
               <div>
-                <label for="qr-module-style" class="text-[10px] text-gray-400 uppercase tracking-wide">Modules</label>
+                <label for="qr-module-style" class="text-[10px] text-gray-400 uppercase tracking-wide">Dot style</label>
                 <select id="qr-module-style" class="w-full px-1.5 py-1 text-xs border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-400">
                   <option value="square">Square</option>
                   <option value="dots">Dots</option>
@@ -1150,7 +1106,7 @@
                 </select>
               </div>
               <div>
-                <label for="qr-eye-style" class="text-[10px] text-gray-400 uppercase tracking-wide">Eyes</label>
+                <label for="qr-eye-style" class="text-[10px] text-gray-400 uppercase tracking-wide">Corner style</label>
                 <select id="qr-eye-style" class="w-full px-1.5 py-1 text-xs border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-400">
                   <option value="square">Square</option>
                   <option value="rounded">Rounded</option>
@@ -1158,38 +1114,12 @@
                 </select>
               </div>
             </div>
-            <div class="grid grid-cols-3 gap-2">
-              <div>
-                <label for="qr-quiet-zone" class="text-[10px] text-gray-400 uppercase tracking-wide" title="White border in modules. The QR spec recommends 4; 1-2 is fine on a blank label edge.">Quiet</label>
-                <input type="number" id="qr-quiet-zone" min="0" max="8" step="1" class="w-full px-1.5 py-1 text-xs border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-400 text-center" title="White border in modules. The QR spec recommends 4; 1-2 is fine on a blank label edge.">
-              </div>
-              <div>
-                <label for="qr-min-version" class="text-[10px] text-gray-400 uppercase tracking-wide" title="Minimum symbol version (size). Auto picks the smallest that fits.">Version</label>
-                <select id="qr-min-version" class="w-full px-1 py-1 text-xs border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-400" title="Minimum symbol version (size). Auto picks the smallest that fits.">
-                  <option value="0">Auto</option>
-                </select>
-              </div>
-              <div>
-                <label for="qr-mask" class="text-[10px] text-gray-400 uppercase tracking-wide" title="Mask pattern. Auto picks the one scanners read best.">Mask</label>
-                <select id="qr-mask" class="w-full px-1 py-1 text-xs border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-400" title="Mask pattern. Auto picks the one scanners read best.">
-                  <option value="-1">Auto</option>
-                  <option value="0">0</option>
-                  <option value="1">1</option>
-                  <option value="2">2</option>
-                  <option value="3">3</option>
-                  <option value="4">4</option>
-                  <option value="5">5</option>
-                  <option value="6">6</option>
-                  <option value="7">7</option>
-                </select>
-              </div>
-            </div>
             <div class="flex flex-wrap gap-x-3 gap-y-1">
-              <label class="flex items-center gap-1.5 cursor-pointer text-[11px] text-gray-600" title="Make every module a whole number of printer dots (8 dots/mm) so thermal printing keeps them even. The code is centered inside the element.">
+              <label for="qr-snap" class="flex items-center gap-1.5 cursor-pointer text-[11px] text-gray-600 min-h-[24px]" title="Make every module a whole number of printer dots (8 dots/mm) so thermal printing keeps them even. The code is centered inside the element.">
                 <input type="checkbox" id="qr-snap" class="w-3 h-3 rounded border-gray-300">
                 Snap to printer dots
               </label>
-              <label class="flex items-center gap-1.5 cursor-pointer text-[11px] text-gray-600" title="White modules on black. Most phones read this; some older scanner apps do not.">
+              <label for="qr-invert" class="flex items-center gap-1.5 cursor-pointer text-[11px] text-gray-600 min-h-[24px]" title="White modules on black. Most phones read this; some older scanner apps do not.">
                 <input type="checkbox" id="qr-invert" class="w-3 h-3 rounded border-gray-300">
                 Invert
               </label>
@@ -1197,32 +1127,77 @@
             <div>
               <label class="text-[10px] text-gray-400 uppercase tracking-wide">Center logo</label>
               <div class="flex border border-gray-200 rounded overflow-hidden" role="radiogroup" aria-label="Center logo">
-                <button type="button" data-logo="none" class="qr-logo-btn flex-1 py-1 text-[11px] hover:bg-gray-50">None</button>
-                <button type="button" data-logo="image" class="qr-logo-btn flex-1 py-1 text-[11px] hover:bg-gray-50 border-l border-gray-200" title="Upload an image (it is reduced to black and white)">Image…</button>
-                <button type="button" data-logo="text" class="qr-logo-btn flex-1 py-1 text-[11px] hover:bg-gray-50 border-l border-gray-200" title="Short text badge, up to 6 characters">Text</button>
+                <button type="button" data-logo="none" class="qr-logo-btn flex-1 py-1 text-[11px] hover:bg-gray-50" role="radio" aria-checked="false" aria-label="No logo">None</button>
+                <button type="button" data-logo="image" class="qr-logo-btn flex-1 py-1 text-[11px] hover:bg-gray-50 border-l border-gray-200" role="radio" aria-checked="false" aria-label="Image logo" title="Upload an image (it is reduced to black and white)">Image…</button>
+                <button type="button" data-logo="text" class="qr-logo-btn flex-1 py-1 text-[11px] hover:bg-gray-50 border-l border-gray-200" role="radio" aria-checked="false" aria-label="Text badge" title="Short text badge, up to 6 characters">Text</button>
               </div>
               <input type="file" id="qr-logo-file" accept="image/*" class="hidden">
               <div id="qr-logo-options" class="hidden mt-1.5 space-y-1.5">
-                <input type="text" id="qr-logo-text" maxlength="6" placeholder="Badge text" class="w-full px-2 py-1 text-sm border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-400">
+                <input type="text" id="qr-logo-text" maxlength="6" placeholder="Badge text" aria-label="Badge text" class="w-full px-2 py-1 text-sm border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-400">
                 <div class="flex items-center gap-2">
                   <label for="qr-logo-size" class="text-[10px] text-gray-400 uppercase tracking-wide">Size</label>
                   <input type="range" id="qr-logo-size" min="10" max="30" step="1" class="flex-1">
                   <span id="qr-logo-size-value" class="text-[11px] text-gray-600 w-8 text-right">20%</span>
                 </div>
-                <label class="flex items-center gap-1.5 cursor-pointer text-[11px] text-gray-600" title="A logo covers modules; ECC H lets scanners rebuild them.">
+                <label for="qr-logo-auto-ecc" class="flex items-center gap-1.5 cursor-pointer text-[11px] text-gray-600 min-h-[24px]" title="A logo covers part of the code; extra error correction lets phones rebuild it.">
                   <input type="checkbox" id="qr-logo-auto-ecc" class="w-3 h-3 rounded border-gray-300">
-                  Force ECC H while a logo is shown
+                  Extra error correction while a logo is shown
                 </label>
               </div>
             </div>
           </div>
+          <!-- Expert controls -->
+          <details id="qr-advanced" class="pt-2 mt-1 border-t border-gray-100">
+            <summary>Advanced</summary>
+            <div class="space-y-2 pt-2">
+              <div>
+                <label class="text-[10px] text-gray-400 uppercase tracking-wide">Error correction</label>
+                <div id="qr-ecc" class="flex border border-gray-200 rounded overflow-hidden" role="radiogroup" aria-label="Error correction level">
+                  <button type="button" data-ecc="L" class="qr-ecc-btn flex-1 py-1 text-[11px] hover:bg-gray-50" role="radio" aria-checked="false" aria-label="L, recovers about 7%" title="L: recovers ~7% damage. Smallest code, biggest modules.">L</button>
+                  <button type="button" data-ecc="M" class="qr-ecc-btn flex-1 py-1 text-[11px] hover:bg-gray-50 border-l border-gray-200" role="radio" aria-checked="false" aria-label="M, recovers about 15%" title="M: recovers ~15% damage. Good default.">M</button>
+                  <button type="button" data-ecc="Q" class="qr-ecc-btn flex-1 py-1 text-[11px] hover:bg-gray-50 border-l border-gray-200" role="radio" aria-checked="false" aria-label="Q, recovers about 25%" title="Q: recovers ~25% damage.">Q</button>
+                  <button type="button" data-ecc="H" class="qr-ecc-btn flex-1 py-1 text-[11px] hover:bg-gray-50 border-l border-gray-200" role="radio" aria-checked="false" aria-label="H, recovers about 30%" title="H: recovers ~30% damage. Needed for logos; largest code.">H</button>
+                </div>
+              </div>
+              <div class="grid grid-cols-3 gap-2">
+                <div>
+                  <label for="qr-quiet-zone" class="text-[10px] text-gray-400 uppercase tracking-wide" title="White border in modules. The QR spec recommends 4; 1-2 is fine on a blank label edge.">Margin</label>
+                  <input type="number" id="qr-quiet-zone" min="0" max="8" step="1" class="w-full px-1.5 py-1 text-xs border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-400 text-center" title="White border in modules. The QR spec recommends 4; 1-2 is fine on a blank label edge.">
+                </div>
+                <div>
+                  <label for="qr-min-version" class="text-[10px] text-gray-400 uppercase tracking-wide" title="Minimum symbol version (size). Auto picks the smallest that fits.">Version</label>
+                  <select id="qr-min-version" class="w-full px-1 py-1 text-xs border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-400" title="Minimum symbol version (size). Auto picks the smallest that fits.">
+                    <option value="0">Auto</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="qr-mask" class="text-[10px] text-gray-400 uppercase tracking-wide" title="Mask pattern. Auto picks the one scanners read best.">Mask</label>
+                  <select id="qr-mask" class="w-full px-1 py-1 text-xs border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-400" title="Mask pattern. Auto picks the one scanners read best.">
+                    <option value="-1">Auto</option>
+                    <option value="0">0</option>
+                    <option value="1">1</option>
+                    <option value="2">2</option>
+                    <option value="3">3</option>
+                    <option value="4">4</option>
+                    <option value="5">5</option>
+                    <option value="6">6</option>
+                    <option value="7">7</option>
+                  </select>
+                </div>
+              </div>
+              <div class="flex items-baseline justify-between gap-2">
+                <span class="text-[11.5px] text-gray-600">Edit the encoded text directly</span>
+                <button id="qr-raw-toggle" type="button" aria-pressed="false" class="min-h-[24px] inline-flex items-center px-1.5 rounded border border-gray-200 text-[11.5px] text-gray-600 hover:text-gray-900 font-medium" title="Raw mode: hide the form and edit the encoded payload directly">Raw</button>
+              </div>
+            </div>
+          </details>
         </div>
 
         <!-- Shape Properties -->
         <div id="props-shape" class="hidden space-y-2">
           <!-- Shape Type -->
           <div>
-            <label class="text-[10px] text-gray-400 uppercase tracking-wide">Shape</label>
+            <label for="prop-shape-type" class="text-[10px] text-gray-400 uppercase tracking-wide">Shape</label>
             <select id="prop-shape-type" class="w-full px-1.5 py-1 text-xs border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-400">
               <option value="rectangle">Rectangle</option>
               <option value="ellipse">Ellipse</option>
@@ -1232,7 +1207,7 @@
           </div>
           <!-- Fill -->
           <div>
-            <label class="text-[10px] text-gray-400 uppercase tracking-wide">Fill</label>
+            <label for="shape-fill" class="text-[10px] text-gray-400 uppercase tracking-wide">Fill</label>
             <select id="shape-fill" class="prop-input">
               <option value="white">White (0%)</option>
               <option value="dither-6">6% Gray</option>
@@ -1251,24 +1226,24 @@
           <div class="grid grid-cols-2 gap-2">
             <div>
               <label class="text-[10px] text-gray-400 uppercase tracking-wide">Stroke</label>
-              <div class="flex border border-gray-200 rounded overflow-hidden">
-                <button data-stroke="none" class="stroke-btn flex-1 py-1 hover:bg-gray-50 text-[10px]" title="No stroke">None</button>
-                <button data-stroke="black" class="stroke-btn flex-1 py-1 hover:bg-gray-50 border-l border-gray-200" title="Black stroke">
+              <div class="flex border border-gray-200 rounded overflow-hidden" role="radiogroup" aria-label="Stroke">
+                <button data-stroke="none" class="stroke-btn flex-1 py-1 hover:bg-gray-50 text-[10px]" title="No stroke" role="radio" aria-checked="false" aria-label="No stroke">None</button>
+                <button data-stroke="black" class="stroke-btn flex-1 py-1 hover:bg-gray-50 border-l border-gray-200" title="Black stroke" role="radio" aria-checked="false" aria-label="Black stroke">
                   <span class="block w-3 h-3 mx-auto rounded-sm border-2 border-ink bg-transparent"></span>
                 </button>
-                <button data-stroke="white" class="stroke-btn flex-1 py-1 hover:bg-gray-50 border-l border-gray-200" title="White stroke">
+                <button data-stroke="white" class="stroke-btn flex-1 py-1 hover:bg-gray-50 border-l border-gray-200" title="White stroke" role="radio" aria-checked="false" aria-label="White stroke">
                   <span class="block w-3 h-3 mx-auto rounded-sm border-2 border-paper bg-gray-400"></span>
                 </button>
               </div>
             </div>
             <div>
-              <label class="text-[10px] text-gray-400 uppercase tracking-wide">Width</label>
-              <input type="number" id="prop-stroke-width" class="w-full px-1.5 py-1 text-xs border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-400 text-center" min="1" max="20" value="2">
+              <label for="prop-stroke-width" class="text-[10px] text-gray-400 uppercase tracking-wide">Width</label>
+              <input type="number" id="prop-stroke-width" aria-label="Stroke width" class="w-full px-1.5 py-1 text-xs border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-400 text-center" min="1" max="20" value="2">
             </div>
           </div>
           <!-- Corner Radius (for rectangles) -->
           <div id="prop-corner-radius-group">
-            <label class="text-[10px] text-gray-400 uppercase tracking-wide">Corner Radius</label>
+            <label for="prop-corner-radius" class="text-[10px] text-gray-400 uppercase tracking-wide">Corner radius</label>
             <input type="number" id="prop-corner-radius" class="w-full px-1.5 py-1 text-xs border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-400 text-center" min="0" max="100" value="0">
           </div>
         </div>
@@ -1282,58 +1257,64 @@
     <span id="status-message" class="truncate flex-1 mr-2" role="status" aria-live="polite">Ready</span>
     <div class="flex items-center gap-3 flex-shrink-0">
       <span id="print-size" class="status-chip hidden sm:inline-flex">40 x 30 mm</span>
-      <a href="https://github.com/Alioun/phomymo" target="_blank" rel="noopener" class="status-link">
+      <a href="https://github.com/Alioun/phomymo" target="_blank" rel="noopener" class="status-link min-h-[24px]" aria-label="Source code on GitHub">
         <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/></svg>
         <span class="hidden sm:inline">Source</span>
       </a>
-      <a href="https://github.com/transcriptionstream/phomymo" target="_blank" rel="noopener" class="status-link hidden md:inline-flex" data-tip="Original project by Affordable Magic">Based on Phomymo</a>
-      <a href="https://donate.stripe.com/7sY7sMese0182tXgn8eAg00" target="_blank" rel="noopener" class="status-link hidden md:inline-flex" data-tip="Support the original author">
-        <svg class="w-3 h-3 text-pink-500" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
-        Donate
-      </a>
+      <button id="status-about-btn" type="button" class="status-link min-h-[24px]" onclick="document.getElementById('info-btn')?.click()">About</button>
     </div>
   </footer>
 
   <!-- Save Dialog -->
-  <div id="save-dialog" class="hidden fixed inset-0 bg-gray-900 bg-opacity-50 flex items-center justify-center z-50">
-    <div class="bg-white rounded-xl p-6 w-80 shadow-xl">
-      <h3 class="text-lg font-semibold text-gray-900 mb-4">Save Design</h3>
-      <input type="text" id="save-name" class="prop-input mb-4" placeholder="Design name">
-      <div class="flex gap-2">
-        <button id="save-cancel" class="flex-1 px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50">Cancel</button>
-        <button id="save-confirm" class="flex-1 px-4 py-2 bg-gray-900 text-white rounded-lg hover:bg-gray-800">Save</button>
+  <div id="save-dialog" class="hidden fixed inset-0 bg-gray-900 bg-opacity-50 flex items-center justify-center z-50 p-4">
+    <div class="dialog bg-white w-80 max-w-full" role="dialog" aria-modal="true" aria-labelledby="save-dialog-title">
+      <div class="dialog-head">
+        <h2 id="save-dialog-title" class="dialog-title">Save design</h2>
+      </div>
+      <div class="dialog-body px-5 pb-1">
+        <label for="save-name" class="prop-label block">Name</label>
+        <input type="text" id="save-name" class="prop-input" placeholder="e.g. Pantry jars" maxlength="100" autocomplete="off" autofocus aria-describedby="save-name-error">
+        <p id="save-name-error" class="field-error hidden" role="alert"></p>
+      </div>
+      <div class="dialog-actions">
+        <button id="save-cancel" class="btn btn-outline btn-lg">Cancel</button>
+        <button id="save-confirm" class="btn btn-primary btn-lg">Save</button>
       </div>
     </div>
   </div>
 
   <!-- Load Dialog -->
-  <div id="load-dialog" class="hidden fixed inset-0 bg-gray-900 bg-opacity-50 flex items-center justify-center z-50">
-    <div class="bg-white rounded-xl p-6 w-96 shadow-xl max-h-[80vh] flex flex-col">
-      <h3 class="text-lg font-semibold text-gray-900 mb-4">Load Design</h3>
-      <div id="design-list" class="flex-1 overflow-y-auto mb-4 min-h-[100px]">
-        <div class="text-sm text-gray-400 text-center py-8">No saved designs</div>
+  <div id="load-dialog" class="hidden fixed inset-0 bg-gray-900 bg-opacity-50 flex items-center justify-center z-50 p-4">
+    <div class="dialog bg-white w-96 max-w-full flex flex-col" role="dialog" aria-modal="true" aria-labelledby="load-dialog-title">
+      <div class="dialog-head">
+        <h2 id="load-dialog-title" class="dialog-title">Open design</h2>
       </div>
-      <div class="border-t border-gray-200 pt-4 mb-4">
-        <p class="text-xs text-gray-500 mb-2">Or import from file:</p>
-        <button id="import-file-btn" class="w-full px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 text-sm flex items-center justify-center gap-2">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
-          Import from File
-        </button>
-        <input type="file" id="import-file-input" class="hidden" accept=".json,application/json">
+      <div class="dialog-body px-5 flex-1 min-h-0 flex flex-col">
+        <div id="design-list" class="flex-1 overflow-y-auto min-h-[100px]">
+          <div class="text-sm text-gray-500 text-center py-8 px-4">Nothing saved yet. Designs you save appear here; they stay in this browser only.</div>
+        </div>
+        <div class="border-t border-gray-200 mt-3 pt-3 flex items-center justify-between gap-3">
+          <p class="text-xs text-gray-500">Have a .json file from Export?</p>
+          <button id="import-file-btn" class="btn btn-outline">
+            <svg class="w-4 h-4" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+            Open file…
+          </button>
+          <input type="file" id="import-file-input" class="hidden" accept=".json,application/json">
+        </div>
       </div>
-      <div class="flex gap-2">
-        <button id="load-cancel" class="flex-1 px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50">Cancel</button>
+      <div class="dialog-actions">
+        <button id="load-cancel" class="btn btn-outline btn-lg">Cancel</button>
       </div>
     </div>
   </div>
 
   <!-- Printer Info Popup -->
-  <div id="printer-info-popup" class="hidden absolute bg-white rounded-xl shadow-xl border border-gray-200 w-72 z-50" style="top: 50px; right: 200px;">
+  <div id="printer-info-popup" class="hidden absolute bg-white rounded-xl shadow-xl border border-gray-200 w-72 z-50" style="top: 50px; right: 200px;" role="dialog" aria-labelledby="printer-info-title">
     <div class="p-4">
       <div class="flex items-center justify-between mb-3">
-        <h3 class="text-sm font-semibold text-gray-900">Printer Info</h3>
-        <button id="printer-info-refresh" class="text-gray-400 hover:text-gray-600 p-1" title="Refresh">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+        <h2 id="printer-info-title" class="text-sm font-semibold text-gray-900">Printer</h2>
+        <button id="printer-info-refresh" class="icon-btn icon-btn-sm" title="Refresh" aria-label="Refresh printer status">
+          <svg aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
         </button>
       </div>
 
@@ -1348,11 +1329,7 @@
           <span id="pi-model" class="font-medium text-gray-900">--</span>
         </div>
         <div class="flex justify-between">
-          <span class="text-gray-500">Protocol</span>
-          <span id="pi-protocol" class="font-medium text-gray-900">--</span>
-        </div>
-        <div class="flex justify-between">
-          <span class="text-gray-500">Print Width</span>
+          <span class="text-gray-500">Print width</span>
           <span id="pi-width" class="font-medium text-gray-900">--</span>
         </div>
 
@@ -1363,7 +1340,7 @@
           <span class="text-gray-500">Battery</span>
           <span id="pi-battery" class="font-medium text-gray-900 flex items-center gap-1">
             <span id="pi-battery-icon" class="text-gray-400">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7h16a2 2 0 012 2v6a2 2 0 01-2 2H3a2 2 0 01-2-2V9a2 2 0 012-2zm18 3v4"/></svg>
+              <svg class="w-4 h-4" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7h16a2 2 0 012 2v6a2 2 0 01-2 2H3a2 2 0 01-2-2V9a2 2 0 012-2zm18 3v4"/></svg>
             </span>
             <span id="pi-battery-text">--</span>
           </span>
@@ -1372,344 +1349,348 @@
           <span class="text-gray-500">Paper</span>
           <span id="pi-paper" class="font-medium text-gray-900">--</span>
         </div>
-        <div class="flex justify-between">
-          <span class="text-gray-500">Firmware</span>
-          <span id="pi-firmware" class="font-medium text-gray-900">--</span>
-        </div>
-        <div class="flex justify-between">
-          <span class="text-gray-500">Serial</span>
-          <span id="pi-serial" class="font-medium text-gray-900 text-right max-w-[140px] truncate text-xs">--</span>
-        </div>
+
+        <details class="pt-1">
+          <summary class="cursor-pointer text-xs font-medium text-gray-600 hover:text-gray-900 min-h-[24px] flex items-center">Technical</summary>
+          <div class="space-y-2 pt-2">
+            <div class="flex justify-between">
+              <span class="text-gray-500">Protocol</span>
+              <span id="pi-protocol" class="font-medium text-gray-900">--</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-gray-500">Firmware</span>
+              <span id="pi-firmware" class="font-medium text-gray-900">--</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-gray-500">Serial</span>
+              <span id="pi-serial" class="font-medium text-gray-900 text-right max-w-[140px] truncate text-xs">--</span>
+            </div>
+          </div>
+        </details>
       </div>
 
       <div class="mt-3 pt-3 border-t border-gray-100">
-        <button id="printer-info-disconnect" class="w-full px-3 py-1.5 text-sm text-red-600 hover:bg-red-50 rounded-lg transition-colors">
-          Disconnect
-        </button>
+        <button id="printer-info-disconnect" class="btn btn-ghost btn-danger w-full">Disconnect</button>
       </div>
     </div>
   </div>
 
   <!-- Print Settings Dialog -->
   <div id="print-settings-dialog" class="hidden fixed inset-0 bg-gray-900 bg-opacity-50 flex items-center justify-center z-[60] p-4">
-    <div class="bg-white rounded-xl p-5 sm:p-6 w-full max-w-sm sm:max-w-96 max-h-[85vh] overflow-y-auto shadow-xl">
-      <div class="flex items-center justify-between mb-4">
-        <h3 class="text-lg font-semibold text-gray-900">Print Settings</h3>
-        <button id="print-settings-close" class="text-gray-400 hover:text-gray-600">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+    <div class="dialog bg-white w-full max-w-sm" role="dialog" aria-modal="true" aria-labelledby="print-settings-title">
+      <div class="dialog-head">
+        <h2 id="print-settings-title" class="dialog-title">Print settings</h2>
+        <button id="print-settings-close" class="icon-btn icon-btn-sm" aria-label="Close">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
         </button>
       </div>
 
-      <div class="space-y-4">
+      <div class="dialog-body px-5 space-y-5">
         <!-- Printer Model -->
         <div>
-          <div class="prop-label">Printer Model</div>
-          <select id="printer-model" class="prop-input">
+          <label for="printer-model" class="prop-label block">Printer model</label>
+          <select id="printer-model" class="prop-input" autofocus aria-describedby="printer-model-help">
             <option value="auto">Auto-detect</option>
             <!-- Populated dynamically from printer definitions -->
           </select>
-          <div class="flex items-center justify-between mt-1">
-            <div class="text-xs text-gray-400">Override if auto-detect doesn't work</div>
-            <button id="manage-printers-btn" class="text-xs text-blue-600 hover:text-blue-800 hover:underline">Manage Printers</button>
+          <div class="flex items-start justify-between gap-3 mt-1.5">
+            <p id="printer-model-help" class="text-xs text-gray-500">Usually detected on connect. Set it here if labels print the wrong size.</p>
+            <button id="manage-printers-btn" class="flex-shrink-0 min-h-[24px] inline-flex items-center text-xs font-medium text-blue-700 hover:text-blue-800 hover:underline">Custom printers…</button>
           </div>
         </div>
 
         <!-- Density -->
         <div>
-          <div class="prop-label">Print Density (Darkness)</div>
+          <label for="print-density" class="prop-label block">Darkness</label>
           <div class="flex items-center gap-3">
-            <input type="range" id="print-density" min="1" max="8" value="6" class="flex-1">
-            <span id="print-density-value" class="text-sm font-medium w-6 text-center">6</span>
+            <input type="range" id="print-density" min="1" max="8" value="6" class="flex-1" aria-describedby="print-density-scale">
+            <output id="print-density-value" for="print-density" class="text-sm font-medium w-6 text-center tabular-nums">6</output>
           </div>
-          <div class="flex justify-between text-xs text-gray-400 mt-1">
+          <div id="print-density-scale" class="flex justify-between text-xs text-gray-500 mt-1">
             <span>Light</span>
             <span>Dark</span>
           </div>
+          <button id="print-density-test" class="btn btn-ghost -ml-2.5 mt-1.5">
+            <svg class="w-4 h-4" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v7.31M14 9.3V2M8.5 2h7M14 9.3a6.5 6.5 0 1 1-4 0M5.52 16h12.96"/></svg>
+            Print a darkness test
+          </button>
         </div>
 
         <!-- Copies -->
         <div>
-          <div class="prop-label">Copies</div>
+          <label for="print-copies" class="prop-label block">Copies</label>
           <input type="number" id="print-copies" min="1" max="99" value="1" class="prop-input w-20">
         </div>
 
         <!-- Feed After Print -->
         <div>
-          <div class="prop-label">Feed After Print</div>
+          <label for="print-feed" class="prop-label block">Paper feed after each label</label>
           <select id="print-feed" class="prop-input">
-            <option value="0">None (no gap)</option>
-            <option value="16">Small (2mm)</option>
-            <option value="32" selected>Medium (4mm)</option>
-            <option value="48">Large (6mm)</option>
-            <option value="80">Extra Large (10mm)</option>
+            <option value="0">None</option>
+            <option value="16">Small (2 mm)</option>
+            <option value="32" selected>Medium (4 mm)</option>
+            <option value="48">Large (6 mm)</option>
+            <option value="80">Extra large (10 mm)</option>
           </select>
         </div>
       </div>
 
-      <div class="mt-6 space-y-2">
-        <button id="print-density-test" class="w-full px-4 py-2 border border-blue-300 bg-blue-50 text-blue-700 rounded-lg hover:bg-blue-100 text-sm">
-          🧪 Print Density Test
-        </button>
-        <div class="flex gap-2">
-          <button id="print-settings-reset" class="flex-1 px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 text-sm">Reset</button>
-          <button id="print-settings-save" class="flex-1 px-4 py-2 bg-gray-900 text-white rounded-lg hover:bg-gray-800 text-sm">Save</button>
-        </div>
+      <div class="dialog-actions">
+        <button id="print-settings-reset" class="btn btn-outline btn-lg">Restore defaults</button>
+        <button id="print-settings-save" class="btn btn-primary btn-lg">Save</button>
       </div>
     </div>
   </div>
 
   <!-- Printer Definitions Manager Dialog -->
   <div id="printer-defs-dialog" class="hidden fixed inset-0 bg-gray-900 bg-opacity-50 flex items-center justify-center z-[70] p-4">
-    <div class="bg-white rounded-xl p-5 sm:p-6 w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-xl">
-      <div class="flex items-center justify-between mb-4">
-        <h3 class="text-lg font-semibold text-gray-900">Manage Printer Definitions</h3>
-        <button id="printer-defs-close" class="text-gray-400 hover:text-gray-600">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+    <div class="dialog bg-white w-full max-w-lg" role="dialog" aria-modal="true" aria-labelledby="printer-defs-title">
+      <div class="dialog-head">
+        <h2 id="printer-defs-title" class="dialog-title">Printers</h2>
+        <button id="printer-defs-close" class="icon-btn icon-btn-sm" aria-label="Close">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
         </button>
       </div>
 
-      <!-- Printer list -->
-      <div id="printer-defs-list" class="space-y-1 mb-4 max-h-48 overflow-y-auto border border-gray-200 rounded-lg">
-        <!-- Populated dynamically -->
-      </div>
-
-      <div class="flex gap-2 mb-4">
-        <button id="printer-def-add" class="flex-1 px-3 py-1.5 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700">Add New Printer</button>
-      </div>
-
-      <!-- Editor form (hidden until add/edit) -->
-      <div id="printer-def-editor" class="hidden border-t border-gray-200 pt-4">
-        <h4 id="printer-def-editor-title" class="font-semibold text-gray-800 mb-3">New Printer Definition</h4>
-
-        <div class="space-y-3">
-          <div>
-            <label class="block text-xs font-medium text-gray-600 mb-1">ID (unique key, lowercase, no spaces)</label>
-            <input type="text" id="pdef-id" class="prop-input" placeholder="e.g. my-printer" pattern="[a-z0-9\-]+" />
-          </div>
-
-          <div>
-            <label class="block text-xs font-medium text-gray-600 mb-1">Display Name</label>
-            <input type="text" id="pdef-name" class="prop-input" placeholder="e.g. My Custom Printer" />
-          </div>
-
-          <div>
-            <label class="block text-xs font-medium text-gray-600 mb-1">Group (for dropdown)</label>
-            <input type="text" id="pdef-group" class="prop-input" placeholder="e.g. Custom Printers" />
-          </div>
-
-          <div>
-            <label class="block text-xs font-medium text-gray-600 mb-1">Description</label>
-            <input type="text" id="pdef-description" class="prop-input" placeholder="Short description" />
-          </div>
-
-          <div class="grid grid-cols-2 gap-3">
-            <div>
-              <label class="block text-xs font-medium text-gray-600 mb-1">Protocol</label>
-              <select id="pdef-protocol" class="prop-input">
-                <!-- Populated dynamically -->
-              </select>
-            </div>
-            <div>
-              <label class="block text-xs font-medium text-gray-600 mb-1">DPI</label>
-              <select id="pdef-dpi" class="prop-input">
-                <option value="203">203 (standard)</option>
-                <option value="300">300 (high-res)</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="grid grid-cols-2 gap-3">
-            <div>
-              <label class="block text-xs font-medium text-gray-600 mb-1">Width (bytes)</label>
-              <input type="number" id="pdef-width" class="prop-input" min="1" max="200" placeholder="e.g. 72" />
-              <div id="pdef-width-info" class="text-xs text-gray-400 mt-0.5"></div>
-            </div>
-            <div>
-              <label class="block text-xs font-medium text-gray-600 mb-1">Alignment</label>
-              <select id="pdef-alignment" class="prop-input">
-                <option value="center">Center</option>
-                <option value="left">Left</option>
-                <option value="right">Right</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="grid grid-cols-2 gap-3">
-            <div>
-              <label class="block text-xs font-medium text-gray-600 mb-1">Rotated Print</label>
-              <select id="pdef-rotated" class="prop-input">
-                <option value="false">No</option>
-                <option value="true">Yes (sideways)</option>
-              </select>
-            </div>
-            <div>
-              <label class="block text-xs font-medium text-gray-600 mb-1">Label Presets</label>
-              <select id="pdef-label-presets" class="prop-input">
-                <!-- Populated dynamically -->
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label class="block text-xs font-medium text-gray-600 mb-1">Tape Printer</label>
-            <select id="pdef-tape" class="prop-input">
-              <option value="false">No</option>
-              <option value="true">Yes (continuous tape)</option>
-            </select>
-          </div>
-
-          <div id="pdef-tape-options" class="hidden">
-            <label class="block text-xs font-medium text-gray-600 mb-1">Tape Widths (mm, comma-separated)</label>
-            <input type="text" id="pdef-tape-widths" class="prop-input" placeholder="e.g. 12, 14, 15" />
-            <div class="grid grid-cols-2 gap-3 mt-2">
-              <div>
-                <label class="block text-xs font-medium text-gray-600 mb-1">Default Tape Width (mm)</label>
-                <input type="number" id="pdef-default-tape-width" class="prop-input" min="1" max="50" placeholder="e.g. 12" />
-              </div>
-            </div>
-          </div>
-
-          <div>
-            <label class="block text-xs font-medium text-gray-600 mb-1">Auto-detect Name Patterns (comma-separated prefixes)</label>
-            <input type="text" id="pdef-patterns" class="prop-input" placeholder="e.g. M260, M26" />
-            <div class="text-xs text-gray-400 mt-0.5">BLE device name prefixes for auto-detection. Leave empty for manual-only.</div>
-          </div>
+      <div class="dialog-body px-5 pb-5">
+        <!-- Printer list -->
+        <div id="printer-defs-list" class="space-y-1 mb-3 max-h-48 overflow-y-auto border border-gray-200 rounded-lg">
+          <!-- Populated dynamically -->
         </div>
 
-        <div class="flex gap-2 mt-4">
-          <button id="printer-def-cancel" class="flex-1 px-3 py-1.5 text-sm border border-gray-300 rounded-lg hover:bg-gray-50">Cancel</button>
-          <button id="printer-def-save" class="flex-1 px-3 py-1.5 text-sm bg-gray-900 text-white rounded-lg hover:bg-gray-800">Save</button>
+        <div class="flex mb-1">
+          <button id="printer-def-add" class="btn btn-outline self-start">+ Add printer</button>
+        </div>
+
+        <!-- Editor form (hidden until add/edit) -->
+        <div id="printer-def-editor" class="hidden border-t border-gray-200 mt-4 pt-4">
+          <h3 id="printer-def-editor-title" class="section-title mb-3">New Printer Definition</h3>
+
+          <div class="space-y-3">
+            <div>
+              <label for="pdef-id" class="block text-xs font-medium text-gray-600 mb-1">ID <span class="font-normal text-gray-500">(unique key, lowercase, no spaces)</span></label>
+              <input type="text" id="pdef-id" class="prop-input" placeholder="e.g. my-printer" pattern="[a-z0-9\-]+" />
+            </div>
+
+            <div>
+              <label for="pdef-name" class="block text-xs font-medium text-gray-600 mb-1">Display name</label>
+              <input type="text" id="pdef-name" class="prop-input" placeholder="e.g. My Custom Printer" />
+            </div>
+
+            <div>
+              <label for="pdef-group" class="block text-xs font-medium text-gray-600 mb-1">Group <span class="font-normal text-gray-500">(heading in the printer list)</span></label>
+              <input type="text" id="pdef-group" class="prop-input" placeholder="e.g. Custom Printers" />
+            </div>
+
+            <div>
+              <label for="pdef-description" class="block text-xs font-medium text-gray-600 mb-1">Description</label>
+              <input type="text" id="pdef-description" class="prop-input" placeholder="Short description" />
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label for="pdef-protocol" class="block text-xs font-medium text-gray-600 mb-1">Protocol</label>
+                <select id="pdef-protocol" class="prop-input">
+                  <!-- Populated dynamically -->
+                </select>
+              </div>
+              <div>
+                <label for="pdef-dpi" class="block text-xs font-medium text-gray-600 mb-1">DPI</label>
+                <select id="pdef-dpi" class="prop-input">
+                  <option value="203">203 (standard)</option>
+                  <option value="300">300 (high-res)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label for="pdef-width" class="block text-xs font-medium text-gray-600 mb-1">Width <span class="font-normal text-gray-500">(bytes)</span></label>
+                <input type="number" id="pdef-width" class="prop-input" min="1" max="200" placeholder="e.g. 72" aria-describedby="pdef-width-info" />
+                <div id="pdef-width-info" class="text-xs text-gray-500 mt-0.5"></div>
+              </div>
+              <div>
+                <label for="pdef-alignment" class="block text-xs font-medium text-gray-600 mb-1">Alignment</label>
+                <select id="pdef-alignment" class="prop-input">
+                  <option value="center">Center</option>
+                  <option value="left">Left</option>
+                  <option value="right">Right</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label for="pdef-rotated" class="block text-xs font-medium text-gray-600 mb-1">Rotated print</label>
+                <select id="pdef-rotated" class="prop-input">
+                  <option value="false">No</option>
+                  <option value="true">Yes (sideways)</option>
+                </select>
+              </div>
+              <div>
+                <label for="pdef-label-presets" class="block text-xs font-medium text-gray-600 mb-1">Label presets</label>
+                <select id="pdef-label-presets" class="prop-input">
+                  <!-- Populated dynamically -->
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label for="pdef-tape" class="block text-xs font-medium text-gray-600 mb-1">Tape printer</label>
+              <select id="pdef-tape" class="prop-input">
+                <option value="false">No</option>
+                <option value="true">Yes (continuous tape)</option>
+              </select>
+            </div>
+
+            <div id="pdef-tape-options" class="hidden">
+              <label for="pdef-tape-widths" class="block text-xs font-medium text-gray-600 mb-1">Tape widths <span class="font-normal text-gray-500">(mm, comma-separated)</span></label>
+              <input type="text" id="pdef-tape-widths" class="prop-input" placeholder="e.g. 12, 14, 15" />
+              <div class="grid grid-cols-2 gap-3 mt-2">
+                <div>
+                  <label for="pdef-default-tape-width" class="block text-xs font-medium text-gray-600 mb-1">Default tape width <span class="font-normal text-gray-500">(mm)</span></label>
+                  <input type="number" id="pdef-default-tape-width" class="prop-input" min="1" max="50" placeholder="e.g. 12" />
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <label for="pdef-patterns" class="block text-xs font-medium text-gray-600 mb-1">Bluetooth name starts with <span class="font-normal text-gray-500">(comma-separated)</span></label>
+              <input type="text" id="pdef-patterns" class="prop-input" placeholder="e.g. M260, M26" aria-describedby="pdef-patterns-help" />
+              <div id="pdef-patterns-help" class="text-xs text-gray-500 mt-0.5">Used to recognise the printer when you connect. Leave empty to pick it by hand.</div>
+            </div>
+          </div>
+
+          <div class="flex justify-end gap-2 mt-5">
+            <button id="printer-def-cancel" class="btn btn-outline btn-lg">Cancel</button>
+            <button id="printer-def-save" class="btn btn-primary btn-lg">Save</button>
+          </div>
         </div>
       </div>
     </div>
   </div>
 
   <!-- Printer Model Prompt Dialog -->
-  <div id="printer-model-prompt" class="hidden fixed inset-0 bg-gray-900 bg-opacity-50 flex items-center justify-center z-50">
-    <div class="bg-white rounded-xl p-6 w-96 shadow-xl">
-      <div class="text-center mb-4">
-        <div class="w-12 h-12 bg-amber-100 rounded-full flex items-center justify-center mx-auto mb-3">
-          <svg class="w-6 h-6 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
-          </svg>
+  <div id="printer-model-prompt" class="hidden fixed inset-0 bg-gray-900 bg-opacity-50 flex items-center justify-center z-50 p-4">
+    <div class="dialog bg-white w-96 max-w-full" role="dialog" aria-modal="true" aria-labelledby="prompt-model-title" aria-describedby="prompt-model-desc">
+      <div class="dialog-body px-6 pt-6 pb-2">
+        <div class="text-center mb-4">
+          <div class="w-12 h-12 bg-amber-100 rounded-full flex items-center justify-center mx-auto mb-3" aria-hidden="true">
+            <svg class="w-6 h-6 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+            </svg>
+          </div>
+          <h2 id="prompt-model-title" class="dialog-title">Which printer is this?</h2>
+          <p id="prompt-model-desc" class="text-sm text-gray-500 mt-1">
+            We don't recognise <span id="prompt-device-name" class="font-medium text-gray-700"></span>
+          </p>
         </div>
-        <h3 class="text-lg font-semibold text-gray-900">Select Your Printer</h3>
-        <p class="text-sm text-gray-500 mt-1">
-          We couldn't identify <span id="prompt-device-name" class="font-medium text-gray-700"></span>
-        </p>
-      </div>
 
-      <div class="space-y-3">
-        <select id="prompt-model-select" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
-          <option value="" disabled selected>-- Select your printer model --</option>
+        <label for="prompt-model-select" class="sr-only">Printer model</label>
+        <select id="prompt-model-select" class="prop-input" autofocus>
+          <option value="" disabled selected>Choose a model</option>
           <!-- Populated dynamically from printer definitions -->
         </select>
-        <button id="prompt-model-confirm" disabled class="w-full px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed">
-          Confirm
-        </button>
+        <p class="text-xs text-gray-500 text-center mt-3">We'll remember this for next time.</p>
       </div>
-
-      <p class="text-xs text-gray-400 text-center mt-4">
-        This choice will be remembered for this device
-      </p>
+      <div class="dialog-actions">
+        <button id="prompt-model-confirm" disabled class="btn btn-primary btn-lg w-full">Use this model</button>
+      </div>
     </div>
   </div>
 
   <!-- Hidden file input for adding images -->
   <input type="file" id="image-file-input" accept="image/*,.pdf" class="hidden">
 
-  <!-- Info Dialog -->
+  <!-- Welcome / About Dialog -->
   <div id="info-dialog" class="hidden fixed inset-0 bg-gray-900/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-    <div class="bg-white rounded-2xl shadow-2xl w-[600px] max-w-full overflow-hidden">
+    <div class="dialog bg-white w-[520px] max-w-full" role="dialog" aria-modal="true" aria-labelledby="info-title" aria-describedby="info-subtitle">
       <!-- Header -->
-      <div class="bg-gradient-to-r from-blue-600 to-blue-700 px-5 py-4 text-white relative">
-        <button id="info-close" class="absolute top-3 right-3 text-white/80 hover:text-white transition-colors">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-        </button>
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 bg-white/20 rounded-lg flex items-center justify-center">
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
+      <div class="dialog-head">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 17v4h10v-4"/><path d="M7 13h.01"/></svg>
           </div>
-          <div>
-            <h3 class="text-lg font-bold">Phomymo</h3>
-            <p class="text-blue-100 text-xs">Free Label Designer for Phomemo Printers</p>
+          <div class="min-w-0">
+            <h2 id="info-title" class="dialog-title text-gray-900">Phomymo</h2>
+            <p id="info-subtitle" class="text-xs text-gray-500">Free label designer for Phomemo printers</p>
           </div>
         </div>
+        <button id="info-close" class="icon-btn icon-btn-sm" aria-label="Close">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
       </div>
 
-      <!-- Content -->
-      <div class="p-5 space-y-4">
-        <!-- Quick Start Steps -->
-        <div class="space-y-3">
-          <div class="flex items-start gap-3">
-            <div class="w-7 h-7 bg-blue-500 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5">
-              <span class="text-white text-xs font-bold">1</span>
-            </div>
+      <div class="dialog-body px-5 pb-2 space-y-5">
+        <!-- Quick start -->
+        <ol class="space-y-3">
+          <li class="flex items-start gap-3">
+            <span class="w-6 h-6 rounded-full bg-gray-100 text-gray-700 text-xs font-semibold flex items-center justify-center flex-shrink-0" aria-hidden="true">1</span>
             <div>
-              <h4 class="font-semibold text-gray-900 text-sm">Connect</h4>
-              <p class="text-xs text-gray-600">Click <strong>Connect</strong> to pair your Phomemo printer over Bluetooth. Chrome and Edge connect directly; Firefox connects through the small local bridge (see the README).</p>
+              <h3 class="text-sm font-semibold text-gray-900">Set up</h3>
+              <p class="text-xs text-gray-600">Choose your printer and label size below. You can connect when you're ready to print.</p>
             </div>
+          </li>
+          <li class="flex items-start gap-3">
+            <span class="w-6 h-6 rounded-full bg-gray-100 text-gray-700 text-xs font-semibold flex items-center justify-center flex-shrink-0" aria-hidden="true">2</span>
+            <div>
+              <h3 class="text-sm font-semibold text-gray-900">Design</h3>
+              <p class="text-xs text-gray-600">Add text, barcodes, QR codes (Wi-Fi, contacts, links and more), images and shapes.</p>
+            </div>
+          </li>
+          <li class="flex items-start gap-3">
+            <span class="w-6 h-6 rounded-full bg-gray-100 text-gray-700 text-xs font-semibold flex items-center justify-center flex-shrink-0" aria-hidden="true">3</span>
+            <div>
+              <h3 class="text-sm font-semibold text-gray-900">Print</h3>
+              <p class="text-xs text-gray-600">Press <strong>Print</strong>. We'll connect over Bluetooth first if needed.</p>
+            </div>
+          </li>
+        </ol>
+
+        <!-- Setup -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3">
+          <div class="min-w-0">
+            <label for="welcome-printer" class="prop-label block">Which printer do you have?</label>
+            <select id="welcome-printer" class="ctl-select w-full" autofocus></select>
           </div>
-          <div class="flex items-start gap-3">
-            <div class="w-7 h-7 bg-blue-500 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5">
-              <span class="text-white text-xs font-bold">2</span>
-            </div>
-            <div>
-              <h4 class="font-semibold text-gray-900 text-sm">Design</h4>
-              <p class="text-xs text-gray-600">Add text, barcodes, QR codes (Wi-Fi, contacts, links and more), images, and shapes. Use the align tools to line things up.</p>
-            </div>
-          </div>
-          <div class="flex items-start gap-3">
-            <div class="w-7 h-7 bg-blue-500 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5">
-              <span class="text-white text-xs font-bold">3</span>
-            </div>
-            <div>
-              <h4 class="font-semibold text-gray-900 text-sm">Print</h4>
-              <p class="text-xs text-gray-600">Hit <strong>Print</strong> to send your design straight to the printer</p>
-            </div>
+          <div class="min-w-0">
+            <label for="welcome-size" class="prop-label block">Label size</label>
+            <select id="welcome-size" class="ctl-select w-full"></select>
           </div>
         </div>
 
-        <!-- CTA Buttons -->
-        <button id="info-get-started" class="w-full px-4 py-2.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors text-sm font-semibold">
-          Get Started
-        </button>
-        <a href="docs/manual.html" target="_blank" rel="noopener" class="flex items-center justify-center gap-2 w-full px-4 py-2 bg-blue-50 text-blue-700 rounded-lg border border-blue-200 hover:bg-blue-100 transition-colors text-sm font-medium">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>
-          Read the User Manual
-        </a>
-
-        <!-- Supported Printers (compact) -->
-        <div class="bg-gray-50 rounded-lg p-3 border border-gray-200">
-          <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Supported Printers</p>
-          <p class="text-xs text-gray-700">P12, A30, M02-M260, M04S, T02, D30-D110, D520, Q30/Q30S, PM-241</p>
+        <div class="flex items-center justify-end gap-2">
+          <button id="info-skip" class="btn btn-ghost btn-lg">Skip</button>
+          <button id="info-get-started" class="btn btn-primary btn-lg">Start designing</button>
         </div>
 
-        <!-- GitHub + Donate + Browser -->
-        <div class="flex items-center justify-between">
-          <div class="flex gap-2">
-            <a href="https://github.com/Alioun/phomymo" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-gray-900 text-white text-xs font-medium rounded-lg hover:bg-gray-800 transition-colors">
-              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/></svg>
+        <!-- More -->
+        <div class="border-t border-gray-200 pt-4 space-y-3">
+          <p class="text-xs text-gray-600"><span class="font-medium text-gray-700">Works with</span> P12, A30, M02–M260, M04S, T02, D30–D110, D520, Q30/Q30S and PM-241. Use Chrome or Edge, or Firefox with the bridge.</p>
+          <div class="flex flex-wrap gap-2">
+            <a href="docs/manual.html" target="_blank" rel="noopener" class="btn btn-outline btn-sm">
+              <svg class="w-3.5 h-3.5" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>
+              User manual
+            </a>
+            <a href="https://github.com/Alioun/phomymo" target="_blank" rel="noopener" class="btn btn-outline btn-sm">
+              <svg class="w-3.5 h-3.5" aria-hidden="true" fill="currentColor" viewBox="0 0 24 24"><path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/></svg>
               Star
             </a>
-            <a href="https://github.com/Alioun/phomymo/issues" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white text-gray-700 text-xs font-medium rounded-lg border border-gray-200 hover:bg-gray-50 transition-colors">
-              Report Issue
-            </a>
-            <a href="https://donate.stripe.com/7sY7sMese0182tXgn8eAg00" target="_blank" rel="noopener" title="Support the original Phomymo author" class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-pink-50 text-pink-700 text-xs font-medium rounded-lg border border-pink-200 hover:bg-pink-100 transition-colors">
-              <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+            <a href="https://github.com/Alioun/phomymo/issues" target="_blank" rel="noopener" class="btn btn-outline btn-sm">Report issue</a>
+            <a href="https://donate.stripe.com/7sY7sMese0182tXgn8eAg00" target="_blank" rel="noopener" title="Support the original Phomymo author" class="btn btn-outline btn-sm">
+              <svg class="w-3.5 h-3.5 text-red-500" aria-hidden="true" fill="currentColor" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
               Donate
             </a>
           </div>
-          <p class="text-xs text-gray-400">Chrome, Edge, or Firefox + bridge</p>
         </div>
       </div>
 
       <!-- Footer -->
-      <div class="bg-gray-50 px-5 py-3 border-t border-gray-100 flex items-center justify-between">
-        <p class="text-xs text-gray-400">A fork of <a class="underline hover:text-gray-600" href="https://github.com/transcriptionstream/phomymo" target="_blank" rel="noopener">Phomymo</a> · Not affiliated with Phomemo</p>
-        <a href="https://affordablemagic.net" target="_blank" rel="noopener" class="inline-flex items-center gap-2 px-3 py-1.5 bg-white border border-gray-200 rounded-lg hover:border-gray-300 hover:shadow-sm transition-all">
-          <img src="https://affordablemagic.net/affordablemagic-400w.png" alt="Affordable Magic" class="h-4">
-          <span class="text-xs font-medium text-gray-700">Original by Affordable Magic</span>
+      <div class="px-5 py-3 mt-3 border-t border-gray-200 flex flex-wrap items-center justify-between gap-2">
+        <p class="text-xs text-gray-500">A fork of <a class="underline hover:text-gray-700" href="https://github.com/transcriptionstream/phomymo" target="_blank" rel="noopener">Phomymo</a> · Not affiliated with Phomemo</p>
+        <a href="https://affordablemagic.net" target="_blank" rel="noopener" class="inline-flex items-center gap-2 min-h-[24px] text-xs font-medium text-gray-600 hover:text-gray-900">
+          <img src="https://affordablemagic.net/affordablemagic-400w.png" alt="" class="h-4 dark:invert">
+          Original by Affordable Magic
         </a>
       </div>
     </div>
@@ -1717,39 +1698,37 @@
 
   <!-- Template Data Dialog -->
   <div id="template-data-dialog" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[70] p-4">
-    <div class="bg-white rounded-xl shadow-xl w-full max-w-4xl max-h-[90vh] flex flex-col">
-      <div class="flex items-center justify-between p-4 border-b border-gray-200">
-        <div>
-          <h3 class="text-lg font-semibold text-gray-900">Template Data</h3>
-          <p class="text-sm text-gray-500">Fields: <span id="template-fields-list" class="font-medium text-purple-600"></span></p>
+    <div class="dialog bg-white w-full max-w-4xl flex flex-col" role="dialog" aria-modal="true" aria-labelledby="template-data-title">
+      <div class="dialog-head border-b border-gray-200">
+        <div class="min-w-0">
+          <h2 id="template-data-title" class="dialog-title">Label data</h2>
+          <p class="text-sm text-gray-500">Fields: <span id="template-fields-list" class="font-medium text-purple-700"></span></p>
         </div>
-        <button id="template-data-close" class="text-gray-400 hover:text-gray-600">
-          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+        <button id="template-data-close" class="icon-btn icon-btn-sm" aria-label="Close">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
         </button>
       </div>
 
-      <div class="p-4 border-b border-gray-200 flex items-center gap-3">
-        <button id="template-import-csv" class="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-sm font-medium flex items-center gap-1.5">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+      <div class="px-5 py-3 border-b border-gray-200 flex flex-wrap items-center gap-2">
+        <button id="template-import-csv" class="btn btn-outline">
+          <svg class="w-4 h-4" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
           Import CSV
         </button>
         <input type="file" id="template-csv-input" class="hidden" accept=".csv,text/csv">
-        <button id="template-add-row" class="px-3 py-1.5 bg-purple-100 hover:bg-purple-200 text-purple-700 rounded-lg text-sm font-medium flex items-center gap-1.5">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-          Add Row
+        <button id="template-add-row" class="btn btn-outline">
+          <svg class="w-4 h-4" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+          Add row
         </button>
-        <button id="template-clear-all" class="px-3 py-1.5 text-red-600 hover:bg-red-50 rounded-lg text-sm font-medium">
-          Clear All
-        </button>
+        <button id="template-clear-all" class="btn btn-ghost btn-danger">Clear all</button>
         <div class="flex-1"></div>
-        <span id="template-record-count" class="text-sm text-gray-500">0 records</span>
+        <span id="template-record-count" class="text-sm text-gray-500 tabular-nums">0 rows</span>
       </div>
 
-      <div class="flex-1 overflow-auto p-4">
-        <div id="template-data-empty" class="text-center py-12 text-gray-400">
-          <svg class="w-12 h-12 mx-auto mb-4 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
-          <p class="mb-2">No data yet</p>
-          <p class="text-sm">Import a CSV file or add rows manually</p>
+      <div class="dialog-body flex-1 overflow-auto p-4">
+        <div id="template-data-empty" class="text-center py-12 px-4">
+          <svg class="w-10 h-10 mx-auto mb-3 text-gray-400" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
+          <p class="mb-1 text-sm font-medium text-gray-700">No rows yet</p>
+          <p class="text-sm text-gray-500 max-w-md mx-auto">Import a CSV whose first line names the columns (e.g. Name,Qty), or add rows by hand. Each row prints one label.</p>
         </div>
         <table class="w-full text-sm">
           <thead>
@@ -1759,14 +1738,14 @@
         </table>
       </div>
 
-      <div class="p-4 border-t border-gray-200 flex items-center justify-between">
-        <button id="template-preview-btn" class="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg font-medium flex items-center gap-2">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
-          Preview Labels
+      <div class="dialog-actions border-t border-gray-200">
+        <button id="template-preview-btn" class="btn btn-outline btn-lg">
+          <svg class="w-4 h-4" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+          Preview labels
         </button>
-        <button id="template-print-btn" class="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg font-medium flex items-center gap-2">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
-          Print All
+        <button id="template-print-btn" class="btn btn-primary btn-lg">
+          <svg class="w-4 h-4" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
+          <span class="btn-label">Print all</span>
         </button>
       </div>
     </div>
@@ -1774,36 +1753,34 @@
 
   <!-- Preview Dialog -->
   <div id="preview-dialog" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[70] p-4">
-    <div class="bg-white rounded-xl shadow-xl w-full max-w-4xl max-h-[90vh] flex flex-col">
-      <div class="flex items-center justify-between p-4 border-b border-gray-200">
-        <div>
-          <h3 class="text-lg font-semibold text-gray-900">Preview Labels</h3>
-          <p class="text-sm text-gray-500"><span id="preview-count">0 labels</span> - Click to view full size</p>
+    <div class="dialog bg-white w-full max-w-4xl flex flex-col" role="dialog" aria-modal="true" aria-labelledby="preview-dialog-title">
+      <div class="dialog-head border-b border-gray-200">
+        <div class="min-w-0">
+          <h2 id="preview-dialog-title" class="dialog-title">Preview labels</h2>
+          <p class="text-sm text-gray-500"><span id="preview-count">0 labels</span> · click one to enlarge</p>
         </div>
-        <button id="preview-close" class="text-gray-400 hover:text-gray-600">
-          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+        <button id="preview-close" class="icon-btn icon-btn-sm" aria-label="Close">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
         </button>
       </div>
 
-      <div class="flex-1 overflow-auto p-4">
+      <div class="dialog-body flex-1 overflow-auto p-4">
         <div id="preview-grid" class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-4"></div>
       </div>
 
-      <div class="p-4 border-t border-gray-200 flex justify-end">
-        <button id="preview-print-selected" class="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg font-medium">
-          Print Selected
-        </button>
+      <div class="dialog-actions border-t border-gray-200">
+        <button id="preview-print-selected" class="btn btn-primary btn-lg"><span class="btn-label">Print selected labels</span></button>
       </div>
     </div>
   </div>
 
   <!-- Full Preview Dialog -->
   <div id="full-preview-dialog" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[70] p-4">
-    <div class="bg-white rounded-xl shadow-xl w-full max-w-lg flex flex-col">
-      <div class="flex items-center justify-between p-4 border-b border-gray-200">
-        <h3 id="full-preview-title" class="text-lg font-semibold text-gray-900">Label Preview</h3>
-        <button id="full-preview-close" class="text-gray-400 hover:text-gray-600">
-          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+    <div class="dialog bg-white w-full max-w-lg flex flex-col" role="dialog" aria-modal="true" aria-labelledby="full-preview-title">
+      <div class="dialog-head border-b border-gray-200">
+        <h2 id="full-preview-title" class="dialog-title">Label preview</h2>
+        <button id="full-preview-close" class="icon-btn icon-btn-sm" aria-label="Close">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
         </button>
       </div>
 
@@ -1811,167 +1788,173 @@
         <canvas id="full-preview-canvas" class="bg-paper shadow-lg rounded max-w-full"></canvas>
       </div>
 
-      <div class="p-4 border-t border-gray-200 flex items-center justify-between">
-        <div class="flex items-center gap-3">
-          <button id="full-preview-prev" class="p-2 hover:bg-gray-100 rounded-lg" title="Previous">
-            <svg class="w-5 h-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+      <div class="px-5 py-3 border-t border-gray-200 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-1">
+          <button id="full-preview-prev" class="icon-btn" title="Previous label" aria-label="Previous label">
+            <svg aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
           </button>
-          <button id="full-preview-next" class="p-2 hover:bg-gray-100 rounded-lg" title="Next">
-            <svg class="w-5 h-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+          <button id="full-preview-next" class="icon-btn" title="Next label" aria-label="Next label">
+            <svg aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
           </button>
         </div>
         <div class="flex items-center gap-3">
-          <label class="flex items-center gap-2 text-sm text-gray-600">
+          <label for="full-preview-include" class="flex items-center gap-2 text-sm text-gray-600 min-h-[24px]">
             <input type="checkbox" id="full-preview-include" class="rounded">
             Include in print
           </label>
-          <button id="full-preview-print" class="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg font-medium">
-            Print This One
-          </button>
+          <button id="full-preview-print" class="btn btn-primary btn-lg"><span class="btn-label">Print this label</span></button>
         </div>
       </div>
     </div>
   </div>
 
   <!-- Toast Container -->
-  <div id="toast-container" class="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 pointer-events-none"></div>
+  <div id="toast-container" class="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 pointer-events-none" role="status" aria-live="polite"></div>
 
   <!-- Keyboard Shortcuts Modal -->
-  <div id="shortcuts-modal" class="hidden fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-    <div class="bg-white rounded-xl shadow-xl p-6 max-w-md w-full mx-4">
-      <div class="flex justify-between items-center mb-4">
-        <h2 class="text-lg font-semibold">Keyboard Shortcuts</h2>
-        <button id="shortcuts-close" class="text-gray-400 hover:text-gray-600">&times;</button>
+  <div id="shortcuts-modal" class="hidden fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+    <div class="dialog bg-white w-full max-w-sm" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title">
+      <div class="dialog-head">
+        <h2 id="shortcuts-title" class="dialog-title">Keyboard shortcuts</h2>
+        <button id="shortcuts-close" class="icon-btn icon-btn-sm" aria-label="Close">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
       </div>
-      <div class="grid grid-cols-2 gap-2 text-sm">
-        <div class="font-medium text-gray-600">Undo</div>
-        <div><kbd class="px-2 py-1 bg-gray-100 rounded">Ctrl+Z</kbd></div>
-        <div class="font-medium text-gray-600">Redo</div>
-        <div><kbd class="px-2 py-1 bg-gray-100 rounded">Ctrl+Shift+Z</kbd></div>
-        <div class="font-medium text-gray-600">Duplicate</div>
-        <div><kbd class="px-2 py-1 bg-gray-100 rounded">Ctrl+D</kbd></div>
-        <div class="font-medium text-gray-600">Copy</div>
-        <div><kbd class="px-2 py-1 bg-gray-100 rounded">Ctrl+C</kbd></div>
-        <div class="font-medium text-gray-600">Paste</div>
-        <div><kbd class="px-2 py-1 bg-gray-100 rounded">Ctrl+V</kbd></div>
-        <div class="font-medium text-gray-600">Delete</div>
-        <div><kbd class="px-2 py-1 bg-gray-100 rounded">Delete</kbd> / <kbd class="px-2 py-1 bg-gray-100 rounded">Backspace</kbd></div>
-        <div class="font-medium text-gray-600">Nudge 1px</div>
-        <div><kbd class="px-2 py-1 bg-gray-100 rounded">Arrow keys</kbd></div>
-        <div class="font-medium text-gray-600">Nudge 10px</div>
-        <div><kbd class="px-2 py-1 bg-gray-100 rounded">Shift+Arrow</kbd></div>
-        <div class="font-medium text-gray-600">Group</div>
-        <div><kbd class="px-2 py-1 bg-gray-100 rounded">Ctrl+G</kbd></div>
-        <div class="font-medium text-gray-600">Ungroup</div>
-        <div><kbd class="px-2 py-1 bg-gray-100 rounded">Ctrl+Shift+G</kbd></div>
-        <div class="font-medium text-gray-600">Multi-select</div>
-        <div><kbd class="px-2 py-1 bg-gray-100 rounded">Shift+Click</kbd></div>
-        <div class="font-medium text-gray-600">Show this help</div>
-        <div><kbd class="px-2 py-1 bg-gray-100 rounded">?</kbd></div>
+      <div class="dialog-body px-5 pb-5 space-y-4 text-sm">
+        <section>
+          <h3 class="section-title mb-1">Edit</h3>
+          <dl class="divide-y divide-gray-100">
+            <div class="flex items-center justify-between py-1.5"><dt class="text-gray-700">Undo</dt><dd><kbd>Ctrl</kbd> <kbd>Z</kbd></dd></div>
+            <div class="flex items-center justify-between py-1.5"><dt class="text-gray-700">Redo</dt><dd><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Z</kbd></dd></div>
+            <div class="flex items-center justify-between py-1.5"><dt class="text-gray-700">Duplicate</dt><dd><kbd>Ctrl</kbd> <kbd>D</kbd></dd></div>
+            <div class="flex items-center justify-between py-1.5"><dt class="text-gray-700">Copy</dt><dd><kbd>Ctrl</kbd> <kbd>C</kbd></dd></div>
+            <div class="flex items-center justify-between py-1.5"><dt class="text-gray-700">Paste</dt><dd><kbd>Ctrl</kbd> <kbd>V</kbd></dd></div>
+            <div class="flex items-center justify-between py-1.5"><dt class="text-gray-700">Delete</dt><dd><kbd>Delete</kbd> or <kbd>Backspace</kbd></dd></div>
+            <div class="flex items-center justify-between py-1.5"><dt class="text-gray-700">Save</dt><dd><kbd>Ctrl</kbd> <kbd>S</kbd></dd></div>
+          </dl>
+        </section>
+        <section>
+          <h3 class="section-title mb-1">Arrange</h3>
+          <dl class="divide-y divide-gray-100">
+            <div class="flex items-center justify-between py-1.5"><dt class="text-gray-700">Move 1 dot</dt><dd><kbd>←</kbd> <kbd>↑</kbd> <kbd>→</kbd> <kbd>↓</kbd></dd></div>
+            <div class="flex items-center justify-between py-1.5"><dt class="text-gray-700">Move 10 dots</dt><dd><kbd>Shift</kbd> + arrow</dd></div>
+            <div class="flex items-center justify-between py-1.5"><dt class="text-gray-700">Group</dt><dd><kbd>Ctrl</kbd> <kbd>G</kbd></dd></div>
+            <div class="flex items-center justify-between py-1.5"><dt class="text-gray-700">Ungroup</dt><dd><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>G</kbd></dd></div>
+          </dl>
+        </section>
+        <section>
+          <h3 class="section-title mb-1">Select</h3>
+          <dl class="divide-y divide-gray-100">
+            <div class="flex items-center justify-between py-1.5"><dt class="text-gray-700">Select several</dt><dd><kbd>Shift</kbd> + click</dd></div>
+            <div class="flex items-center justify-between py-1.5"><dt class="text-gray-700">Show this list</dt><dd><kbd>?</kbd></dd></div>
+          </dl>
+        </section>
+        <p class="text-xs text-gray-500">On a Mac, use <kbd>⌘</kbd> instead of <kbd>Ctrl</kbd>.</p>
       </div>
-      <div class="mt-4 text-xs text-gray-400 text-center">Press Escape to close</div>
     </div>
   </div>
 
   <!-- Multi-Label Configuration Modal -->
-  <div id="multi-label-modal" class="hidden fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-    <div class="bg-white rounded-xl shadow-xl p-6 max-w-md w-full mx-4">
-      <div class="flex justify-between items-center mb-4">
-        <h2 class="text-lg font-semibold">Multi-Label Roll</h2>
-        <button id="multi-label-close" class="text-gray-400 hover:text-gray-600 text-2xl leading-none">&times;</button>
+  <div id="multi-label-modal" class="hidden fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+    <div class="dialog bg-white w-full max-w-md" role="dialog" aria-modal="true" aria-labelledby="multi-label-title" aria-describedby="multi-label-desc">
+      <div class="dialog-head">
+        <h2 id="multi-label-title" class="dialog-title">Labels side by side</h2>
+        <button id="multi-label-close" class="icon-btn icon-btn-sm" aria-label="Close">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
       </div>
 
-      <p class="text-sm text-gray-500 mb-4">Configure a roll with multiple labels side by side.</p>
+      <div class="dialog-body px-5">
+        <p id="multi-label-desc" class="text-sm text-gray-500 mb-4">For rolls with 2 or more labels across. Set the size of one label.</p>
 
-      <!-- Preset Selector -->
-      <div class="mb-4">
-        <label class="text-xs font-semibold text-gray-600 uppercase tracking-wide mb-1 block">Load Preset</label>
-        <div class="flex gap-2">
-          <select id="multi-label-preset" class="flex-1 px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-400">
-            <option value="">-- Select Preset --</option>
-          </select>
-          <button id="multi-label-delete-preset" class="px-3 py-2 border border-red-200 text-red-600 rounded-lg text-sm hover:bg-red-50 hidden">Delete</button>
-        </div>
-      </div>
-
-      <hr class="my-4 border-gray-200">
-
-      <!-- Label Dimensions -->
-      <div class="grid grid-cols-2 gap-4 mb-4">
-        <div>
-          <label class="text-xs font-semibold text-gray-600 uppercase tracking-wide mb-1 block">Label Width</label>
-          <div class="flex items-center gap-2">
-            <input type="number" id="multi-label-width" class="flex-1 px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-400" value="10" min="5" max="50">
-            <span class="text-sm text-gray-400">mm</span>
+        <!-- Preset Selector -->
+        <div class="mb-4">
+          <label for="multi-label-preset" class="prop-label block">Preset</label>
+          <div class="flex gap-2">
+            <select id="multi-label-preset" class="prop-input flex-1">
+              <option value="">Choose a saved preset</option>
+            </select>
+            <button id="multi-label-delete-preset" class="btn btn-ghost btn-danger hidden">Delete</button>
           </div>
         </div>
-        <div>
-          <label class="text-xs font-semibold text-gray-600 uppercase tracking-wide mb-1 block">Label Height</label>
-          <div class="flex items-center gap-2">
-            <input type="number" id="multi-label-height" class="flex-1 px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-400" value="20" min="5" max="100">
-            <span class="text-sm text-gray-400">mm</span>
-          </div>
-        </div>
-      </div>
 
-      <!-- Labels Across and Gap -->
-      <div class="grid grid-cols-2 gap-4 mb-4">
-        <div>
-          <label class="text-xs font-semibold text-gray-600 uppercase tracking-wide mb-1 block">Labels Across</label>
-          <input type="number" id="multi-label-count" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-400" value="4" min="1" max="8">
-        </div>
-        <div>
-          <label class="text-xs font-semibold text-gray-600 uppercase tracking-wide mb-1 block">Gap Between</label>
-          <div class="flex items-center gap-2">
-            <input type="number" id="multi-label-gap" class="flex-1 px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-400" value="2" min="0" max="10" step="0.5">
-            <span class="text-sm text-gray-400">mm</span>
-          </div>
-        </div>
-      </div>
+        <hr class="my-4 border-gray-200">
 
-      <!-- Clone Mode Toggle -->
-      <div class="mb-4 p-3 bg-gray-50 rounded-lg">
-        <label class="flex items-center gap-3 cursor-pointer">
-          <input type="checkbox" id="multi-label-clone-mode" class="w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500" checked>
+        <!-- Label Dimensions -->
+        <div class="grid grid-cols-2 gap-4 mb-4">
           <div>
-            <span class="text-sm font-medium text-gray-700">Clone Mode</span>
-            <p class="text-xs text-gray-500">Design one label, automatically copy to all zones</p>
+            <label for="multi-label-width" class="prop-label block">Label width</label>
+            <div class="flex items-center gap-2">
+              <input type="number" id="multi-label-width" class="prop-input flex-1" value="10" min="5" max="50" autofocus>
+              <span class="text-sm text-gray-500" aria-hidden="true">mm</span>
+            </div>
           </div>
-        </label>
-      </div>
+          <div>
+            <label for="multi-label-height" class="prop-label block">Label height</label>
+            <div class="flex items-center gap-2">
+              <input type="number" id="multi-label-height" class="prop-input flex-1" value="20" min="5" max="100">
+              <span class="text-sm text-gray-500" aria-hidden="true">mm</span>
+            </div>
+          </div>
+        </div>
 
-      <!-- Total Width Preview -->
-      <div class="mb-4 p-3 bg-blue-50 rounded-lg text-sm">
-        <span class="text-blue-700">Total roll width: </span>
-        <span id="multi-label-total-width" class="font-semibold text-blue-900">48mm</span>
+        <!-- Labels Across and Gap -->
+        <div class="grid grid-cols-2 gap-4 mb-4">
+          <div>
+            <label for="multi-label-count" class="prop-label block">Labels across</label>
+            <input type="number" id="multi-label-count" class="prop-input" value="4" min="1" max="8">
+          </div>
+          <div>
+            <label for="multi-label-gap" class="prop-label block">Gap between</label>
+            <div class="flex items-center gap-2">
+              <input type="number" id="multi-label-gap" class="prop-input flex-1" value="2" min="0" max="10" step="0.5">
+              <span class="text-sm text-gray-500" aria-hidden="true">mm</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Clone Mode Toggle -->
+        <div class="mb-4 p-3 bg-gray-50 rounded-lg">
+          <label for="multi-label-clone-mode" class="flex items-center gap-3 cursor-pointer">
+            <input type="checkbox" id="multi-label-clone-mode" class="w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500" checked aria-describedby="multi-label-clone-help">
+            <div>
+              <span class="text-sm font-medium text-gray-700">Same design on every label</span>
+              <p id="multi-label-clone-help" class="text-xs text-gray-500">Edit one label and the others follow.</p>
+            </div>
+          </label>
+        </div>
+
+        <!-- Total Width Preview -->
+        <div class="p-3 bg-blue-50 rounded-lg text-sm" aria-live="polite">
+          <span class="text-blue-700">Total roll width: </span>
+          <span id="multi-label-total-width" class="font-semibold text-blue-900">48mm</span>
+        </div>
       </div>
 
       <!-- Action Buttons -->
-      <div class="flex gap-2">
-        <button id="multi-label-save-preset" class="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg text-sm font-medium hover:bg-gray-50 flex-1">
-          Save as Preset
-        </button>
-        <button id="multi-label-apply" class="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 flex-1">
-          Apply
-        </button>
+      <div class="dialog-actions">
+        <button id="multi-label-save-preset" class="btn btn-outline btn-lg">Save as preset</button>
+        <button id="multi-label-apply" class="btn btn-primary btn-lg">Apply</button>
       </div>
     </div>
   </div>
 
   <!-- Print Progress Modal -->
-  <div id="print-progress-modal" class="fixed inset-0 bg-black/50 hidden items-center justify-center z-50">
-    <div class="bg-white rounded-xl shadow-xl p-6 w-80">
-      <div class="text-center mb-4">
-        <div class="text-lg font-semibold" id="progress-title">Printing Labels</div>
-        <div class="text-sm text-gray-500" id="progress-subtitle">Preparing...</div>
+  <div id="print-progress-modal" class="fixed inset-0 bg-black/50 hidden items-center justify-center z-50 p-4">
+    <div class="dialog bg-white w-80 max-w-full" role="dialog" aria-modal="true" aria-labelledby="progress-title" aria-describedby="progress-subtitle">
+      <div class="dialog-body px-6 pt-6">
+        <div class="text-center mb-4">
+          <h2 class="dialog-title" id="progress-title">Printing labels</h2>
+          <div class="text-sm text-gray-500" id="progress-subtitle">Getting the printer ready…</div>
+        </div>
+        <div class="w-full bg-gray-200 rounded-full h-2 mb-2 overflow-hidden">
+          <div id="progress-bar" class="bg-blue-600 h-2 rounded-full transition-all duration-300" style="width: 0%" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-labelledby="progress-title"></div>
+        </div>
+        <div class="text-center text-sm text-gray-500 tabular-nums" id="progress-detail" aria-live="polite">0 of 0</div>
       </div>
-      <div class="w-full bg-gray-200 rounded-full h-3 mb-2 overflow-hidden">
-        <div id="progress-bar" class="bg-purple-600 h-3 rounded-full transition-all duration-300" style="width: 0%"></div>
+      <div class="dialog-actions">
+        <button id="progress-cancel" class="btn btn-outline btn-lg w-full">Cancel</button>
       </div>
-      <div class="text-center text-sm text-gray-500" id="progress-detail">0 of 0</div>
-      <button id="progress-cancel" class="mt-4 w-full px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 text-sm">
-        Cancel
-      </button>
     </div>
   </div>
 
@@ -1981,12 +1964,12 @@
     <div id="mobile-menu-backdrop" class="absolute inset-0 bg-black/50"></div>
 
     <!-- Slide-out Menu -->
-    <aside id="mobile-menu-panel" class="absolute left-0 top-0 bottom-0 w-72 bg-white shadow-xl transform -translate-x-full">
+    <aside id="mobile-menu-panel" class="absolute left-0 top-0 bottom-0 w-72 bg-white shadow-xl transform -translate-x-full" role="dialog" aria-modal="true" aria-labelledby="mobile-menu-title">
       <div class="p-4 border-b border-gray-200">
         <div class="flex items-center justify-between">
-          <h2 class="text-lg font-semibold text-gray-900">Phomymo</h2>
-          <button id="mobile-menu-close" class="p-2 text-gray-400 hover:text-gray-600 active:bg-gray-100 rounded-lg">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <h2 id="mobile-menu-title" class="text-lg font-semibold text-gray-900">Phomymo</h2>
+          <button id="mobile-menu-close" class="p-2 text-gray-500 hover:text-gray-700 active:bg-gray-100 rounded-lg" aria-label="Close menu">
+            <svg class="w-5 h-5" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
             </svg>
           </button>
@@ -1996,57 +1979,58 @@
       <div class="p-4 overflow-y-auto" style="max-height: calc(100vh - 80px);">
         <!-- Label Settings -->
         <div class="mb-6">
-          <label class="text-xs font-semibold text-gray-500 uppercase tracking-wide">Label Size</label>
+          <label for="mobile-label-size" class="section-title">Label size</label>
           <div class="flex items-center gap-2 mt-1">
-            <select id="mobile-label-size" class="flex-1 px-3 py-2 border border-gray-200 rounded-lg text-sm">
-              <option value="12x40">12x40mm</option>
-              <option value="15x30">15x30mm</option>
-              <option value="20x30">20x30mm</option>
-              <option value="25x50">25x50mm</option>
-              <option value="30x20">30x20mm</option>
-              <option value="30x40">30x40mm</option>
-              <option value="40x30" selected>40x30mm</option>
-              <option value="40x60">40x60mm</option>
-              <option value="50x25">50x25mm</option>
-              <option value="50x30">50x30mm</option>
-              <option value="50x80">50x80mm</option>
-              <option value="60x40">60x40mm</option>
-              <option disabled>── Round Labels ──</option>
-              <option value="20mm Round">20mm Round</option>
-              <option value="30mm Round">30mm Round</option>
-              <option value="40mm Round">40mm Round</option>
-              <option value="50mm Round">50mm Round</option>
-              <option value="custom">Custom...</option>
-              <option value="multi-label">Multi-Label Roll...</option>
+            <select id="mobile-label-size" class="flex-1 min-w-0 px-3 py-2 border border-gray-200 rounded-lg text-sm">
+              <option value="12x40">12 × 40 mm</option>
+              <option value="15x30">15 × 30 mm</option>
+              <option value="20x30">20 × 30 mm</option>
+              <option value="25x50">25 × 50 mm</option>
+              <option value="30x20">30 × 20 mm</option>
+              <option value="30x40">30 × 40 mm</option>
+              <option value="40x30" selected>40 × 30 mm</option>
+              <option value="40x60">40 × 60 mm</option>
+              <option value="50x25">50 × 25 mm</option>
+              <option value="50x30">50 × 30 mm</option>
+              <option value="50x80">50 × 80 mm</option>
+              <option value="60x40">60 × 40 mm</option>
+              <option disabled>── Round labels ──</option>
+              <option value="20mm Round">20 mm round</option>
+              <option value="30mm Round">30 mm round</option>
+              <option value="40mm Round">40 mm round</option>
+              <option value="50mm Round">50 mm round</option>
+              <option value="custom">Custom size…</option>
+              <option value="multi-label">Several labels across…</option>
             </select>
             <!-- P12/A30 length adjust buttons (hidden by default, shown for tape printers) -->
             <div id="mobile-label-length-adjust" class="hidden flex items-center gap-2">
-              <button id="mobile-length-minus" class="w-8 h-8 flex items-center justify-center bg-gray-200 hover:bg-gray-300 rounded text-lg font-bold">−</button>
-              <button id="mobile-length-plus" class="w-8 h-8 flex items-center justify-center bg-gray-200 hover:bg-gray-300 rounded text-lg font-bold">+</button>
+              <button id="mobile-length-minus" class="w-8 h-8 flex items-center justify-center bg-gray-200 hover:bg-gray-300 rounded text-lg font-bold" aria-label="Shorter by 5 mm">−</button>
+              <button id="mobile-length-plus" class="w-8 h-8 flex items-center justify-center bg-gray-200 hover:bg-gray-300 rounded text-lg font-bold" aria-label="Longer by 5 mm">+</button>
             </div>
           </div>
           <!-- Tape width selector (hidden by default, shown for tape printers like P12/A30) -->
           <div id="mobile-tape-width-selector" class="hidden mt-2">
-            <label class="text-xs font-semibold text-gray-500 uppercase tracking-wide">Tape Width</label>
+            <label for="mobile-tape-width" class="section-title">Tape width</label>
             <select id="mobile-tape-width" class="w-full mt-1 px-3 py-2 border border-gray-200 rounded-lg text-sm">
-              <option value="12">12mm</option>
-              <option value="14">14mm</option>
-              <option value="15">15mm</option>
+              <option value="12">12 mm</option>
+              <option value="14">14 mm</option>
+              <option value="15">15 mm</option>
             </select>
           </div>
           <!-- Custom size inputs (hidden by default) -->
           <div id="mobile-custom-size" class="hidden mt-2">
             <div class="flex items-center gap-2">
-              <input type="number" id="mobile-custom-width" class="flex-1 px-3 py-2 border border-gray-200 rounded-lg text-base" placeholder="Width" min="10" max="100">
-              <span class="text-gray-400 text-base">x</span>
-              <input type="number" id="mobile-custom-height" class="flex-1 px-3 py-2 border border-gray-200 rounded-lg text-base" placeholder="Height" min="10" max="200">
-              <span class="text-base text-gray-400">mm</span>
+              <input type="number" id="mobile-custom-width" class="flex-1 min-w-0 px-3 py-2 border border-gray-200 rounded-lg text-base" placeholder="Width" min="10" max="100" aria-label="Width in mm" aria-describedby="mobile-custom-size-error">
+              <span class="text-gray-500 text-base">×</span>
+              <input type="number" id="mobile-custom-height" class="flex-1 min-w-0 px-3 py-2 border border-gray-200 rounded-lg text-base" placeholder="Height" min="10" max="200" aria-label="Height in mm" aria-describedby="mobile-custom-size-error">
+              <span class="text-base text-gray-500">mm</span>
             </div>
-            <label class="flex items-center gap-2 mt-2 cursor-pointer">
+            <p id="mobile-custom-size-error" class="field-error hidden" role="alert"></p>
+            <label for="mobile-custom-round" class="flex items-center gap-2 mt-2 cursor-pointer">
               <input type="checkbox" id="mobile-custom-round" class="w-5 h-5 rounded border-gray-300 text-blue-600 focus:ring-blue-500">
-              <span class="text-base text-gray-600">Round/Circle label</span>
+              <span class="text-base text-gray-600">Round label</span>
             </label>
-            <label id="mobile-custom-continuous-wrap" class="hidden flex items-center gap-2 mt-2 cursor-pointer">
+            <label id="mobile-custom-continuous-wrap" for="mobile-custom-continuous" class="hidden flex items-center gap-2 mt-2 cursor-pointer">
               <input type="checkbox" id="mobile-custom-continuous" class="w-5 h-5 rounded border-gray-300 text-blue-600 focus:ring-blue-500">
               <span class="text-base text-gray-600">Continuous tape</span>
             </label>
@@ -2055,7 +2039,7 @@
 
         <!-- Connection -->
         <div class="mb-6">
-          <label class="text-xs font-semibold text-gray-500 uppercase tracking-wide">Connection</label>
+          <h3 class="section-title">Connection</h3>
           <div class="mt-2 flex gap-2">
             <button id="mobile-connect-btn" class="flex-1 px-3 py-2 border border-gray-200 rounded-lg text-sm active:bg-gray-100">
               Connect
@@ -2063,8 +2047,8 @@
             <button id="mobile-disconnect-btn" class="hidden flex-1 px-3 py-2 border border-red-200 bg-red-50 text-red-700 rounded-lg text-sm active:bg-red-100">
               Disconnect
             </button>
-            <select id="mobile-conn-type" class="px-3 py-2 border border-gray-200 rounded-lg text-sm">
-              <option value="ble">BT</option>
+            <select id="mobile-conn-type" class="px-3 py-2 border border-gray-200 rounded-lg text-sm" aria-label="Connection type">
+              <option value="ble">Bluetooth</option>
               <option value="usb">USB</option>
             </select>
           </div>
@@ -2073,37 +2057,37 @@
         <!-- Templates -->
         <div class="mb-6">
           <div class="flex items-center justify-between">
-            <label class="text-xs font-semibold text-gray-500 uppercase tracking-wide">Templates</label>
-            <span id="mobile-template-status" class="text-xs text-purple-600 font-medium bg-purple-100 px-2 py-0.5 rounded-full hidden">0 fields</span>
+            <h3 class="section-title">Templates</h3>
+            <span id="mobile-template-status" class="text-xs text-purple-700 font-medium bg-purple-100 px-2 py-0.5 rounded-full hidden">0 fields</span>
           </div>
-          <p class="text-xs text-gray-400 mt-1 mb-2">Use {{Field}} in text for variable data</p>
+          <p class="text-xs text-gray-500 mt-1 mb-2">Type {{Name}} in text to fill it from a spreadsheet.</p>
 
           <!-- Fields detected -->
           <div id="mobile-template-fields" class="hidden mb-3">
-            <div class="text-xs text-gray-500 mb-1">Fields detected:</div>
+            <div class="text-xs text-gray-500 mb-1">Fields in this design</div>
             <div id="mobile-template-field-tags" class="flex flex-wrap gap-1"></div>
           </div>
 
           <!-- Data info -->
           <div class="flex items-center justify-between text-sm text-gray-600 mb-2">
-            <span>Data records:</span>
-            <span id="mobile-template-data-count" class="font-medium">0</span>
+            <span>Rows</span>
+            <span id="mobile-template-data-count" class="font-medium tabular-nums">0</span>
           </div>
 
           <!-- Template actions -->
           <div class="space-y-2">
-            <button id="mobile-template-manage" class="w-full px-3 py-2 bg-purple-50 hover:bg-purple-100 active:bg-purple-200 text-purple-700 border border-purple-200 rounded-lg text-sm font-medium flex items-center justify-center gap-2">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2 1 3 3 3h10c2 0 3-1 3-3V7M4 7c0-2 1-3 3-3h10c2 0 3 1 3 3M4 7h16M9 11h6"/></svg>
-              Manage Data
+            <button id="mobile-template-manage" class="btn btn-outline btn-lg w-full">
+              <svg class="w-4 h-4" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2 1 3 3 3h10c2 0 3-1 3-3V7M4 7c0-2 1-3 3-3h10c2 0 3 1 3 3M4 7h16M9 11h6"/></svg>
+              Edit data
             </button>
             <div class="flex gap-2">
-              <button id="mobile-template-preview" class="flex-1 px-3 py-2 bg-white hover:bg-gray-50 active:bg-gray-100 text-gray-700 border border-gray-200 rounded-lg text-sm font-medium flex items-center justify-center gap-2">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+              <button id="mobile-template-preview" class="btn btn-outline btn-lg flex-1">
+                <svg class="w-4 h-4" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                 Preview
               </button>
-              <button id="mobile-template-print" class="flex-1 px-3 py-2 bg-purple-600 hover:bg-purple-700 active:bg-purple-800 text-white rounded-lg text-sm font-medium flex items-center justify-center gap-2">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
-                Print (<span id="mobile-template-print-count">0</span>)
+              <button id="mobile-template-print" class="btn btn-primary btn-lg flex-1">
+                <svg class="w-4 h-4" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
+                <span>Print all (<span id="mobile-template-print-count">0</span>)</span>
               </button>
             </div>
           </div>
@@ -2112,50 +2096,50 @@
         <!-- Actions -->
         <div class="space-y-1">
           <button id="mobile-theme-btn" class="w-full px-3 py-2.5 text-left text-sm hover:bg-gray-100 active:bg-gray-200 rounded-lg flex items-center gap-3">
-            <svg class="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
-            <span>Appearance: <span id="mobile-theme-label" class="text-gray-500">System</span></span>
+            <svg class="w-5 h-5 text-gray-400" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+            <span>Theme: <span id="mobile-theme-label" class="text-gray-500">System</span></span>
           </button>
           <button id="mobile-save-btn" class="w-full px-3 py-2.5 text-left text-sm hover:bg-gray-100 active:bg-gray-200 rounded-lg flex items-center gap-3">
-            <svg class="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg class="w-5 h-5 text-gray-400" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"/>
             </svg>
-            Save Design
+            Save design
           </button>
           <button id="mobile-load-btn" class="w-full px-3 py-2.5 text-left text-sm hover:bg-gray-100 active:bg-gray-200 rounded-lg flex items-center gap-3">
-            <svg class="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg class="w-5 h-5 text-gray-400" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
             </svg>
-            Load Design
+            Open design
           </button>
           <button id="mobile-export-json-btn" class="w-full px-3 py-2.5 text-left text-sm hover:bg-gray-100 active:bg-gray-200 rounded-lg flex items-center gap-3">
-            <svg class="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg class="w-5 h-5 text-gray-400" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
             </svg>
-            Export as JSON
+            Export design file (.json)
           </button>
           <button id="mobile-export-pdf-btn" class="w-full px-3 py-2.5 text-left text-sm hover:bg-gray-100 active:bg-gray-200 rounded-lg flex items-center gap-3">
-            <svg class="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg class="w-5 h-5 text-gray-400" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/>
             </svg>
-            Export as PDF
+            Export PDF
           </button>
           <button id="mobile-export-png-btn" class="w-full px-3 py-2.5 text-left text-sm hover:bg-gray-100 active:bg-gray-200 rounded-lg flex items-center gap-3">
-            <svg class="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg class="w-5 h-5 text-gray-400" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/>
             </svg>
-            Export as PNG
+            Export image (.png)
           </button>
 
           <hr class="my-3 border-gray-200">
 
           <button id="mobile-undo-btn" class="w-full px-3 py-2.5 text-left text-sm hover:bg-gray-100 active:bg-gray-200 rounded-lg flex items-center gap-3 disabled:opacity-50" disabled>
-            <svg class="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg class="w-5 h-5 text-gray-400" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"/>
             </svg>
             Undo
           </button>
           <button id="mobile-redo-btn" class="w-full px-3 py-2.5 text-left text-sm hover:bg-gray-100 active:bg-gray-200 rounded-lg flex items-center gap-3 disabled:opacity-50" disabled>
-            <svg class="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg class="w-5 h-5 text-gray-400" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 10h-10a8 8 0 00-8 8v2M21 10l-6 6m6-6l-6-6"/>
             </svg>
             Redo
@@ -2164,14 +2148,14 @@
           <hr class="my-3 border-gray-200">
 
           <button id="mobile-print-settings-btn" class="w-full px-3 py-2.5 text-left text-sm hover:bg-gray-100 active:bg-gray-200 rounded-lg flex items-center gap-3">
-            <svg class="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg class="w-5 h-5 text-gray-400" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
             </svg>
-            Print Settings
+            Print settings
           </button>
           <button id="mobile-info-btn" class="w-full px-3 py-2.5 text-left text-sm hover:bg-gray-100 active:bg-gray-200 rounded-lg flex items-center gap-3">
-            <svg class="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg class="w-5 h-5 text-gray-400" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
             </svg>
             About
@@ -2195,7 +2179,7 @@
         <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>
         </svg>
-        <span>Copy</span>
+        <span>Duplicate</span>
       </button>
       <button id="mobile-raise-btn" class="mobile-tool-btn">
         <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -2252,9 +2236,7 @@
       </button>
       <div class="mobile-divider"></div>
       <button id="mobile-add-barcode" class="mobile-tool-btn">
-        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-width="2" d="M4 4h2v16H4V4zm4 0h1v16H8V4zm3 0h2v16h-2V4zm4 0h1v16h-1V4zm3 0h2v16h-2V4z"/>
-        </svg>
+        <svg fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M3 5v14M8 5v14M12 5v14M17 5v14M21 5v14"/></svg>
         <span>Barcode</span>
       </button>
       <button id="mobile-add-qr" class="mobile-tool-btn">
@@ -2267,11 +2249,11 @@
   </div>
 
   <!-- Mobile Properties Panel (slides up when editing) -->
-  <div id="mobile-props-panel" class="mobile-only mobile-props-panel flex-col">
+  <div id="mobile-props-panel" class="mobile-only mobile-props-panel flex-col" role="dialog" aria-labelledby="mobile-props-title">
     <div class="mobile-props-header">
       <span id="mobile-props-title" class="font-medium text-gray-900">Properties</span>
-      <button id="mobile-props-close" class="p-1 -mr-1 rounded hover:bg-gray-100">
-        <svg class="w-6 h-6 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <button id="mobile-props-close" class="p-1 -mr-1 rounded hover:bg-gray-100" aria-label="Close">
+        <svg class="w-6 h-6 text-gray-500" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
         </svg>
       </button>
@@ -2290,8 +2272,8 @@
     pdfjsModule.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.0.379/pdf.worker.min.mjs';
     window.pdfjsLib = pdfjsModule;
   </script>
-  <script type="module" src="ui.js?v=1"></script>
-  <script type="module" src="app.js?v=156"></script>
+  <script type="module" src="ui.js?v=2"></script>
+  <script type="module" src="app.js?v=157"></script>
   <script>
     // Show body once styles are ready
     requestAnimationFrame(() => {
