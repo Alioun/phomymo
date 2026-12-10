@@ -3,6 +3,8 @@
  * Handles creation, manipulation, and hit testing of label elements
  */
 
+import { parsePayload, QR_DEFAULT_OPTIONS } from './qr.js?v=1';
+
 /**
  * Generate unique ID
  */
@@ -94,7 +96,11 @@ export function createQRElement(data = 'https://example.com', options = {}) {
     height: options.height ?? 100,
     rotation: options.rotation ?? 0,
     // QR-specific
+    // qrData is always the final payload string (templates/expressions are
+    // substituted into it); qrContent is the structured form that built it.
     qrData: data,
+    qrContent: options.qrContent ?? parsePayload(data),
+    qrOptions: { ...QR_DEFAULT_OPTIONS, ...(options.qrOptions || {}) },
   };
 }
 

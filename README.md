@@ -44,7 +44,9 @@ The bridge only listens on `127.0.0.1`. It only accepts pages from `localhost`, 
 
 **Interface** - A redesigned desktop layout: an insert rail on the left, a properties inspector on the right, and a toolbar with history, arrange and align tools. Light, dark and system themes (toggle in the header). Escape closes dialogs, and the keyboard button lists every shortcut.
 
-**Design Elements** - Text (multiple fonts including local system fonts, sizes, styles, alignment, background colors), images with scale/aspect lock, barcodes (Code128, EAN-13, UPC-A, Code39), QR codes, and shapes (rectangle, ellipse, triangle, line) with solid, dithered grayscale, and stroke fills.
+**Design Elements** - Text (multiple fonts including local system fonts, sizes, styles, alignment, background colors), images with scale/aspect lock, barcodes (Code128, EAN-13, UPC-A, Code39), advanced QR codes, and shapes (rectangle, ellipse, triangle, line) with solid, dithered grayscale, and stroke fills.
+
+**Advanced QR Codes** - Content forms for text, URL, Wi-Fi, contacts (vCard 3.0 or compact MeCard), email, phone, SMS, map location, and calendar events, plus a raw payload editor. Error correction L/M/Q/H, minimum version, mask, and quiet zone settings. Module styles (square, dots, rounded, bars), finder-eye styles, invert, and a center logo (image or text badge; ECC is raised to H automatically). Pixel snapping makes every module a whole number of printer dots, and a live info strip shows version, module size in dots/mm, and a scannability rating, so you can check that small codes (e.g. 12 mm on a D30) will scan.
 
 **Editing** - Drag to move, corner/edge resize handles, rotation. Multi-select (Shift+click), grouping (Ctrl/Cmd+G), undo/redo, keyboard nudge, layer ordering, clipboard image paste (Ctrl/Cmd+V). Align tools line elements up to the label edges or center, or to each other when several are selected.
 
@@ -201,7 +203,7 @@ Protocol research and inspiration:
 - [yaddran/thermal-print](https://github.com/yaddran/thermal-print) - Printer status query commands
 - [ooki1jp](https://github.com/vivier/phomemo-tools/issues/27#issuecomment-3850158579) - M04AS/M04S protocol reverse-engineering
 
-Libraries: [JsBarcode](https://github.com/lindell/JsBarcode), [QRCode.js](https://github.com/davidshimjs/qrcodejs), [jsPDF](https://github.com/parallax/jsPDF)
+Libraries: [JsBarcode](https://github.com/lindell/JsBarcode), [node-qrcode](https://github.com/soldair/node-qrcode), [jsPDF](https://github.com/parallax/jsPDF)
 
 ## Support the Project
 
