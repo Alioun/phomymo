@@ -2,7 +2,7 @@
 
 A free, browser-based label designer for Phomemo thermal printers. No drivers needed - connects via Bluetooth or USB.
 
-**Try it now: https://phomymo.affordablemagic.net**
+**Try it now: https://alioun.github.io/phomymo/** (this fork) or https://phomymo.affordablemagic.net (the original)
 
 <p>
   <img src="screenshot.png" alt="Phomymo Label Designer" width="600" />
@@ -11,7 +11,7 @@ A free, browser-based label designer for Phomemo thermal printers. No drivers ne
 
 ## Quick Start
 
-1. Open https://phomymo.affordablemagic.net in Chrome (or any Chromium-based browser). In Firefox, start the [Bluetooth bridge](#firefox-and-other-browsers-without-web-bluetooth) first.
+1. Open https://alioun.github.io/phomymo/ in Chrome (or any Chromium-based browser). In Firefox, start the [Bluetooth bridge](#firefox-and-other-browsers-without-web-bluetooth) first.
 2. Click **Connect** to pair with your printer via Bluetooth (or **USB** for PM-241)
 3. Design your label and click **Print**
 
@@ -38,7 +38,7 @@ cd bridge && npm install && npm start
 
 Once installed, `node bridge/phomymo-bridge.mjs` starts it too. Click **Connect** and choose your printer in the in-app picker. Everything else works the same as in Chrome: printer status, all print protocols, and so on.
 
-The bridge only listens on `127.0.0.1`. It only accepts pages from `localhost`, phomymo.affordablemagic.net, and origins you add with `--allow-origin`, so other websites can't use your Bluetooth. If Phomymo can't find the bridge, it shows these instructions with a **Retry** button. `--mock` simulates a D30 without any hardware. See [bridge/README.md](bridge/README.md) for options, platform notes and the protocol.
+The bridge only listens on `127.0.0.1`. It only accepts pages from `localhost`, alioun.github.io, phomymo.affordablemagic.net, and origins you add with `--allow-origin`, so other websites can't use your Bluetooth. If Phomymo can't find the bridge, it shows these instructions with a **Retry** button. `--mock` simulates a D30 without any hardware. See [bridge/README.md](bridge/README.md) for options, platform notes and the protocol.
 
 ## Features
 
