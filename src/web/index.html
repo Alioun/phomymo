@@ -297,7 +297,7 @@
     }
   </style>
   <noscript><style>body { opacity: 1; }</style></noscript>
-  <link rel="stylesheet" href="theme.css?v=2">
+  <link rel="stylesheet" href="theme.css?v=3">
 </head>
 <body class="app-body h-screen flex flex-col overflow-hidden">
 
@@ -663,7 +663,12 @@
       <textarea id="inline-text-editor" class="hidden fixed resize-none border-2 border-blue-400 rounded outline-none p-1" style="background: rgba(255,255,255,0.95); overflow: hidden; z-index: 100; box-sizing: border-box;"></textarea>
 
       <!-- Zoom Controls - Centered bottom (moves to top on mobile) -->
-      <div id="zoom-controls" class="zoom-pill absolute z-40" role="group" aria-label="Zoom">
+      <div id="zoom-controls" class="zoom-pill absolute z-40" role="group" aria-label="View">
+        <button id="rotate-label" class="zoom-text-btn" data-tip="Turn the label (R)" aria-label="Rotate label">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.5 0 4.9 1 6.7 2.7L21 8"/><path d="M21 3v5h-5"/></svg>
+          <span>Rotate label</span>
+        </button>
+        <span class="zoom-sep" aria-hidden="true"></span>
         <button id="zoom-out" class="icon-btn icon-btn-sm" data-tip="Zoom out" aria-label="Zoom out">
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/></svg>
         </button>
@@ -1874,6 +1879,7 @@
           <dl class="divide-y divide-gray-100">
             <div class="flex items-center justify-between py-1.5"><dt class="text-gray-700">Move 1 dot</dt><dd><kbd>←</kbd> <kbd>↑</kbd> <kbd>→</kbd> <kbd>↓</kbd></dd></div>
             <div class="flex items-center justify-between py-1.5"><dt class="text-gray-700">Move 10 dots</dt><dd><kbd>Shift</kbd> + arrow</dd></div>
+            <div class="flex items-center justify-between py-1.5"><dt class="text-gray-700">Rotate label</dt><dd><kbd>R</kbd></dd></div>
             <div class="flex items-center justify-between py-1.5"><dt class="text-gray-700">Group</dt><dd><kbd>Ctrl</kbd> <kbd>G</kbd></dd></div>
             <div class="flex items-center justify-between py-1.5"><dt class="text-gray-700">Ungroup</dt><dd><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>G</kbd></dd></div>
           </dl>
@@ -2309,7 +2315,7 @@
     window.pdfjsLib = pdfjsModule;
   </script>
   <script type="module" src="ui.js?v=2"></script>
-  <script type="module" src="app.js?v=158"></script>
+  <script type="module" src="app.js?v=159"></script>
   <script>
     // Show body once styles are ready
     requestAnimationFrame(() => {

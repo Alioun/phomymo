@@ -4,11 +4,12 @@
  * v116
  */
 
-import { CanvasRenderer } from './canvas.js?v=118';
-import { BLETransport, detectBluetoothBridge, hasNativeBluetooth } from './ble.js?v=108';
-import { SerialTransport } from './serial.js?v=1';
+import { CanvasRenderer } from './canvas.js?v=119';
+import { sizeOnRoll, labelSizeKey, canTurn, turnSize, liesDownByDefault, turnLayout } from './orientation.js?v=1';
+import { BLETransport, detectBluetoothBridge, hasNativeBluetooth } from './ble.js?v=109';
+import { SerialTransport } from './serial.js?v=2';
 import { USBTransport } from './usb.js?v=102';
-import { print, printDensityTest, isDSeriesPrinter, isP12Printer, isA30Printer, isTapePrinter, isPM241Printer, isTSPLPrinter, isRotatedPrinter, getPrinterWidthBytes, getPrinterDpi, getPrinterAlignment, getPrinterDescription, isDeviceRecognized, getMatchedPattern, loadPrinterDefinitions, getAllPrinterDefinitions, getPrinterDefinition, getCustomPrinterDefinitions, saveCustomPrinterDefinition, deleteCustomPrinterDefinition, isBuiltinPrinter, resetBuiltinPrinter, getAvailableProtocols, getAvailableLabelPresets, getDetectedDefinition } from './printer.js?v=129';
+import { print, printDensityTest, isDSeriesPrinter, isP12Printer, isA30Printer, isTapePrinter, isPM241Printer, isTSPLPrinter, isRotatedPrinter, getPrinterWidthBytes, getPrinterDpi, getPrinterAlignment, getPrinterDescription, isDeviceRecognized, getMatchedPattern, loadPrinterDefinitions, getAllPrinterDefinitions, getPrinterDefinition, getCustomPrinterDefinitions, saveCustomPrinterDefinition, deleteCustomPrinterDefinition, isBuiltinPrinter, resetBuiltinPrinter, getAvailableProtocols, getAvailableLabelPresets, getDetectedDefinition } from './printer.js?v=130';
 import {
   createTextElement,
   createImageElement,
@@ -483,12 +484,33 @@ function getDitherMode(elements) {
   return 'auto';
 }
 
+// Which way the label was turned when each history snapshot was taken
+const snapshotSizes = new WeakMap();
+
+/** Copy the current elements for the undo history */
+function snapshotElements() {
+  const snapshot = JSON.parse(JSON.stringify(state.elements));
+  snapshotSizes.set(snapshot, state.labelSize);
+  return snapshot;
+}
+
+/** Put a history snapshot back, turning the label back too if it was rotated since */
+function restoreSnapshot(snapshot) {
+  state.elements = JSON.parse(JSON.stringify(snapshot));
+  const size = snapshotSizes.get(snapshot);
+  if (size && !state.multiLabel.enabled
+      && !!size.turned !== !!state.labelSize.turned
+      && labelSizeKey(size) === labelSizeKey(state.labelSize)) {
+    showTurned(turnSize(state.labelSize));
+  }
+}
+
 /**
  * Save current state to history (call before modifications)
  */
 function saveHistory() {
   // Deep clone current elements
-  const snapshot = JSON.parse(JSON.stringify(state.elements));
+  const snapshot = snapshotElements();
 
   // If we're not at the end of history, truncate future states
   if (state.historyIndex < state.history.length - 1) {
@@ -531,7 +553,7 @@ function attachHistoryTracking(el) {
   el.addEventListener('focus', () => {
     if (!state.selectedIds[0]) return;
     // Store snapshot of current state when focus begins
-    const snapshot = JSON.parse(JSON.stringify(state.elements));
+    const snapshot = snapshotElements();
     _inputHistoryTracking.set(el, { snapshot, elementId: state.selectedIds[0] });
   });
 
@@ -569,12 +591,12 @@ function undo() {
 
   // Save current state if we're at the end (so we can redo back to it)
   if (state.historyIndex === state.history.length - 1) {
-    const current = JSON.parse(JSON.stringify(state.elements));
+    const current = snapshotElements();
     state.history.push(current);
   }
 
   // Restore previous state
-  state.elements = JSON.parse(JSON.stringify(state.history[state.historyIndex]));
+  restoreSnapshot(state.history[state.historyIndex]);
   state.historyIndex--;
 
   // Clear selection if selected elements no longer exist
@@ -600,7 +622,7 @@ function redo() {
   state.historyIndex++;
   const nextState = state.history[state.historyIndex + 1];
   if (!nextState) return; // Safety check
-  state.elements = JSON.parse(JSON.stringify(nextState));
+  restoreSnapshot(nextState);
 
   // Clear selection if selected elements no longer exist
   state.selectedIds = state.selectedIds.filter(id =>
@@ -1046,25 +1068,38 @@ function updateLabelSizeDropdown(deviceName = '', model = 'auto') {
   select.appendChild(multiLabelOption);
 
   // Try to restore current size or pick a sensible default
-  const currentKey = currentSize.round
-    ? `${currentSize.width}mm Round`
-    : `${currentSize.width}x${currentSize.height}`;
+  const currentKey = labelSizeKey(currentSize);
+  // Printers disagree on which side is the width: 12 × 40 on one is 40 × 12 on another
+  const swappedKey = canTurn(currentSize) ? labelSizeKey({ ...currentSize, turned: !currentSize.turned }) : null;
   if (currentValue === 'multi-label') {
     // Keep multi-label mode if already in it
     select.value = 'multi-label';
   } else if (LABEL_SIZES[currentKey]) {
     select.value = currentKey;
     $('#custom-size').classList.add('hidden');
+  } else if (LABEL_SIZES[swappedKey]) {
+    select.value = swappedKey;
+    $('#custom-size').classList.add('hidden');
+    if (state.elements.length > 0) {
+      // Same label, same view: only how it sits on the roll changes
+      const { turned, ...size } = currentSize;
+      state.labelSize = turned ? size : { ...size, turned: true };
+      applyLabelSize();
+    } else {
+      state.labelSize = presetLabelSize(swappedKey);
+      applyLabelSize();
+      zoomToFitIfNeeded();
+      render();
+    }
   } else if (currentValue === 'custom') {
     select.value = 'custom';
     $('#custom-size').classList.remove('hidden');
   } else {
     // Pick default based on printer type
     select.value = defaultKey;
-    state.labelSize = { ...LABEL_SIZES[defaultKey] };
-    state.renderer.setDimensions(state.labelSize.width, state.labelSize.height, state.zoom, state.labelSize.round || false);
+    state.labelSize = presetLabelSize(defaultKey);
+    applyLabelSize();
     state.renderer.clearCache();
-    updatePrintSize();
     // Auto zoom-to-fit if label is too large at 100% zoom
     zoomToFitIfNeeded();
     render();
@@ -1280,30 +1315,125 @@ function loadTapeWidthForDevice(deviceName) {
  * @param {number} delta - Amount to adjust in mm (positive or negative)
  */
 function adjustLabelLength(delta) {
-  const currentWidth = state.labelSize.width;
-  const tapeHeight = state.labelSize.height || 12;
+  const onRoll = sizeOnRoll(state.labelSize);
+  const currentWidth = onRoll.width;
+  const tapeHeight = onRoll.height || 12;
   const newWidth = Math.max(10, Math.min(100, currentWidth + delta));
 
   if (newWidth !== currentWidth) {
     // Update to custom size, preserve continuous flag and tape height
-    state.labelSize = { width: newWidth, height: tapeHeight, continuous: state.labelSize.continuous || false };
+    const size = { width: newWidth, height: tapeHeight, continuous: state.labelSize.continuous || false };
+    state.labelSize = state.labelSize.turned ? turnSize(size) : size;
     $('#label-size').value = 'custom';
     $('#custom-size').classList.remove('hidden');
-    $('#custom-width').value = newWidth;
-    $('#custom-height').value = tapeHeight;
+    syncCustomSizeInputs();
 
     // Update canvas
-    state.renderer.setDimensions(newWidth, tapeHeight, state.zoom, false);
+    applyLabelSize();
     state.renderer.clearCache();
     render();
-    updatePrintSize();
 
     // Sync mobile
     $('#mobile-label-size').value = 'custom';
     $('#mobile-custom-size')?.classList.remove('hidden');
-    $('#mobile-custom-width').value = newWidth;
-    $('#mobile-custom-height').value = tapeHeight;
   }
+}
+
+// =============================================================================
+// LABEL ORIENTATION
+// =============================================================================
+
+const ORIENTATION_KEY = 'phomymo_label_orientation';
+
+function readOrientations() {
+  try {
+    return JSON.parse(localStorage.getItem(ORIENTATION_KEY)) || {};
+  } catch (e) {
+    return {};
+  }
+}
+
+/**
+ * A preset, shown the way it was last used, or lying down if it's long and
+ * narrow. A label that already has content isn't flipped under it.
+ */
+function presetLabelSize(key) {
+  const current = state.labelSize;
+  if (key === labelSizeKey(current)) return current;
+  const size = { ...LABEL_SIZES[key] };
+  if (!canTurn(size)) return size;
+  const turned = liesDownByDefault(size) && state.elements.length > 0 && canTurn(current)
+    ? current.width > current.height
+    : readOrientations()[key] ?? liesDownByDefault(size);
+  return turned ? turnSize(size) : size;
+}
+
+/** Push state.labelSize to the canvas and everything that shows the size */
+function applyLabelSize() {
+  const { width, height, round, turned } = state.labelSize;
+  state.renderer.turned = !!turned;
+  state.renderer.setDimensions(width, height, state.zoom, round || false);
+  updatePrintSize();
+}
+
+/** Show the current size in the custom W/H boxes, with the limits for this orientation */
+function syncCustomSizeInputs() {
+  const { width, height, turned } = state.labelSize;
+  for (const prefix of ['#custom', '#mobile-custom']) {
+    const w = $(`${prefix}-width`);
+    const h = $(`${prefix}-height`);
+    if (!w || !h) continue;
+    w.value = width;
+    h.value = height;
+    w.max = turned ? LABEL.MAX_HEIGHT : LABEL.MAX_WIDTH;
+    h.max = turned ? LABEL.MAX_WIDTH : LABEL.MAX_HEIGHT;
+  }
+}
+
+/** Point the label size menu at the current size (a preset, or custom) */
+function syncLabelSizeMenu() {
+  const key = labelSizeKey(state.labelSize);
+  const isPreset = !!LABEL_SIZES[key];
+  $('#label-size').value = isPreset ? key : 'custom';
+  $('#custom-size').classList.toggle('hidden', isPreset);
+  if (!isPreset) syncCustomSizeInputs();
+}
+
+/** Switch to the same label shown the other way round */
+function showTurned(size) {
+  state.labelSize = size;
+  applyLabelSize();
+  if ($('#label-size').value === 'custom') syncCustomSizeInputs();
+  syncMobileLabelSize();
+  zoomToFit();
+}
+
+// The layout before the last rotation, so rotating straight back restores it exactly
+let lastRotation = null;
+
+/** Switch the label between horizontal and vertical */
+function rotateLabel() {
+  if (state.multiLabel.enabled || !canTurn(state.labelSize)) return;
+  const size = turnSize(state.labelSize);
+  const before = snapshotElements();
+  if (before.length > 0) saveHistory();
+
+  const undoesLast = lastRotation
+    && lastRotation.size === state.labelSize
+    && lastRotation.after === JSON.stringify(before);
+  const to = { width: size.width * 8, height: size.height * 8 };
+  state.elements = undoesLast ? lastRotation.before : turnLayout(state.elements, to);
+  lastRotation = { size, before, after: JSON.stringify(state.elements) };
+
+  const key = labelSizeKey(size);
+  if (LABEL_SIZES[key]) {
+    safeStorageSet(ORIENTATION_KEY, safeJsonStringify({ ...readOrientations(), [key]: !!size.turned }));
+  }
+
+  state.renderer.clearCache();
+  showTurned(size);
+  updatePropertiesPanel();
+  setStatus(`Label is now ${size.width} × ${size.height} mm`);
 }
 
 /**
@@ -1314,8 +1444,10 @@ function updatePrintSize() {
   if (round) {
     $('#print-size').textContent = `${width}mm round`;
   } else {
-    $('#print-size').textContent = `${width} x ${height} mm`;
+    $('#print-size').textContent = `${width} × ${height} mm`;
   }
+  const rotateBtn = $('#rotate-label');
+  if (rotateBtn) rotateBtn.disabled = state.multiLabel.enabled || !canTurn(state.labelSize);
 }
 
 /**
@@ -3410,7 +3542,15 @@ function handleLabelSizeChange() {
     $('#custom-size').classList.add('hidden');
     showMultiLabelModal();
     return;
-  } else if (value === 'custom') {
+  }
+
+  // Leave multi-label mode first: it resets the size
+  if (state.multiLabel.enabled) {
+    exitMultiLabelMode();
+    select.value = value;
+  }
+
+  if (value === 'custom') {
     $('#custom-size').classList.remove('hidden');
     // Reset round checkbox to unchecked when switching to custom
     $('#custom-round').checked = false;
@@ -3418,29 +3558,23 @@ function handleLabelSizeChange() {
     $('#custom-height').disabled = false;
     $('#custom-size-x').classList.remove('hidden');
     $('#custom-height').classList.remove('hidden');
-    // Start from the current size so editing one side doesn't trip the
-    // range check on an empty other side
-    if ($('#custom-width').value === '') $('#custom-width').value = state.labelSize.width;
-    if ($('#custom-height').value === '') $('#custom-height').value = state.labelSize.height;
+    // Start from the current size
+    const onRoll = sizeOnRoll(state.labelSize);
+    const size = {
+      width: validateLabelWidth(onRoll.width),
+      height: validateLabelHeight(onRoll.height),
+      round: false,
+      continuous: false,
+    };
+    state.labelSize = state.labelSize.turned ? turnSize(size) : size;
+    syncCustomSizeInputs();
     checkCustomSizeInputs($('#custom-width'), $('#custom-height'), false);
-    const w = validateLabelWidth($('#custom-width').value);
-    const h = validateLabelHeight($('#custom-height').value);
-    state.labelSize = { width: w, height: h, round: false, continuous: false };
   } else {
     $('#custom-size').classList.add('hidden');
-    const preset = LABEL_SIZES[value];
-    if (preset) {
-      state.labelSize = { ...preset };
-    }
+    if (LABEL_SIZES[value]) state.labelSize = presetLabelSize(value);
   }
 
-  // Disable multi-label mode if switching to a single-label preset
-  if (state.multiLabel.enabled) {
-    exitMultiLabelMode();
-  }
-
-  state.renderer.setDimensions(state.labelSize.width, state.labelSize.height, state.zoom, state.labelSize.round || false);
-  updatePrintSize();
+  applyLabelSize();
   updateLengthAdjustButtons();
 
   // Auto zoom-to-fit if label is too large at 100% zoom
@@ -3455,8 +3589,10 @@ function handleLabelSizeChange() {
  */
 function checkCustomSizeInputs(widthInput, heightInput, isRound) {
   const errorId = 'custom-size-error';
-  const checks = [[widthInput, 'Width', LABEL.MIN_WIDTH, LABEL.MAX_WIDTH]];
-  if (!isRound) checks.push([heightInput, 'Height', LABEL.MIN_HEIGHT, LABEL.MAX_HEIGHT]);
+  // The long side can go either way round, depending on how the label is turned
+  const turned = !isRound && state.labelSize.turned;
+  const checks = [[widthInput, 'Width', LABEL.MIN_WIDTH, turned ? LABEL.MAX_HEIGHT : LABEL.MAX_WIDTH]];
+  if (!isRound) checks.push([heightInput, 'Height', LABEL.MIN_HEIGHT, turned ? LABEL.MAX_WIDTH : LABEL.MAX_HEIGHT]);
   for (const [input, name, min, max] of checks) {
     if (!input) continue;
     const v = Number(input.value);
@@ -3484,10 +3620,12 @@ function checkCustomSizeInputs(widthInput, heightInput, isRound) {
  */
 function handleCustomSizeChange() {
   if (!checkCustomSizeInputs($('#custom-width'), $('#custom-height'), $('#custom-round').checked)) return;
-  const w = validateLabelWidth($('#custom-width').value);
   const isRound = $('#custom-round').checked;
+  const turned = !isRound && !!state.labelSize.turned;
   const isContinuous = !isRound && !!$('#custom-continuous')?.checked;
-  const h = isRound ? w : validateLabelHeight($('#custom-height').value);
+  // The boxes were range-checked above; validate* parse them to whole mm
+  const w = (turned ? validateLabelHeight : validateLabelWidth)($('#custom-width').value);
+  const h = isRound ? w : (turned ? validateLabelWidth : validateLabelHeight)($('#custom-height').value);
 
   // Sync height input when round is checked
   if (isRound) {
@@ -3501,9 +3639,8 @@ function handleCustomSizeChange() {
     $('#custom-height').classList.remove('hidden');
   }
 
-  state.labelSize = { width: w, height: h, round: isRound, continuous: isContinuous };
-  state.renderer.setDimensions(state.labelSize.width, state.labelSize.height, state.zoom, isRound);
-  updatePrintSize();
+  state.labelSize = { width: w, height: h, round: isRound, continuous: isContinuous, ...(turned && { turned }) };
+  applyLabelSize();
   updateLengthAdjustButtons();
 
   // Auto zoom-to-fit if label is too large at 100% zoom
@@ -3550,7 +3687,8 @@ function hideMultiLabelModal() {
 
   // Reset label size dropdown if not applied
   if (!state.multiLabel.enabled) {
-    $('#label-size').value = '40x30';
+    syncLabelSizeMenu();
+    syncMobileLabelSize();
   }
 }
 
@@ -3636,9 +3774,7 @@ function exitMultiLabelMode() {
   // Reset to default label size
   $('#label-size').value = '40x30';
   state.labelSize = { width: 40, height: 30, round: false };
-  state.renderer.setDimensions(40, 30, state.zoom, false);
-
-  updatePrintSize();
+  applyLabelSize();
   render();
   fitLabelToStage();
   scheduleAutosave();
@@ -6115,9 +6251,7 @@ function fillWelcomeSizes() {
   addGroup('Round', roundSizes, (k) => k);
   addGroup('Continuous', continuousSizes, (k, sz) => `${sz.width} × ${sz.height} mm, continuous`);
 
-  const currentKey = state.labelSize.round
-    ? `${state.labelSize.width}mm Round`
-    : `${state.labelSize.width}x${state.labelSize.height}`;
+  const currentKey = labelSizeKey(state.labelSize);
   const has = (k) => [...sizeSel.options].some(o => o.value === k);
   sizeSel.value = has(previous) ? previous : has(currentKey) ? currentKey : defaultKey;
 }
@@ -6566,20 +6700,7 @@ function handleImportFile(file) {
       // Load label size if present
       if (data.labelSize) {
         state.labelSize = data.labelSize;
-        // Update the label size dropdown
-        const sizeKey = data.labelSize.round
-          ? `${data.labelSize.width}mm Round`
-          : `${data.labelSize.width}x${data.labelSize.height}`;
-        const select = $('#label-size');
-        if (LABEL_SIZES[sizeKey]) {
-          select.value = sizeKey;
-          $('#custom-size').classList.add('hidden');
-        } else {
-          select.value = 'custom';
-          $('#custom-size').classList.remove('hidden');
-          $('#custom-width').value = data.labelSize.width;
-          $('#custom-height').value = data.labelSize.height;
-        }
+        syncLabelSizeMenu();
       }
 
       // Load template data if present
@@ -6590,10 +6711,9 @@ function handleImportFile(file) {
 
       // Clear selection and update renderer
       state.selectedIds = [];
-      state.renderer.setDimensions(state.labelSize.width, state.labelSize.height, state.zoom, state.labelSize.round || false);
+      applyLabelSize();
       state.renderer.clearCache();
       resetHistory();
-      updatePrintSize();
       updateToolbarState();
       updatePropertiesPanel();
 
@@ -6777,21 +6897,8 @@ function applyDesignData(design, name) {
     $('#zone-toolbar').classList.add('hidden');
 
     // Update label size dropdown
-    const sizeKey = state.labelSize.round
-      ? `${state.labelSize.width}mm Round`
-      : `${state.labelSize.width}x${state.labelSize.height}`;
-    const select = $('#label-size');
-    if (LABEL_SIZES[sizeKey]) {
-      select.value = sizeKey;
-      $('#custom-size').classList.add('hidden');
-    } else {
-      select.value = 'custom';
-      $('#custom-size').classList.remove('hidden');
-      $('#custom-width').value = state.labelSize.width;
-      $('#custom-height').value = state.labelSize.height;
-    }
-
-    state.renderer.setDimensions(state.labelSize.width, state.labelSize.height, state.zoom, state.labelSize.round || false);
+    syncLabelSizeMenu();
+    applyLabelSize();
   }
 
   state.renderer.clearCache();
@@ -6893,6 +7000,13 @@ function handleKeyDown(e) {
       redo();
       return;
     }
+  }
+
+  // R: turn the label
+  if (!mod && !e.altKey && !e.repeat && (e.key === 'r' || e.key === 'R')) {
+    e.preventDefault();
+    rotateLabel();
+    return;
   }
 
   const selectedElements = getSelectedElements();
@@ -7423,6 +7537,7 @@ function initMobileUI() {
       const mobileCustomSize = $('#mobile-custom-size');
       if (value === 'custom') {
         mobileCustomSize?.classList.remove('hidden');
+        handleLabelSizeChange();
         // Sync values from desktop
         $('#mobile-custom-width').value = $('#custom-width').value || '';
         $('#mobile-custom-height').value = $('#custom-height').value || '';
@@ -7433,7 +7548,7 @@ function initMobileUI() {
         updateMobileCustomSizeVisibility();
       } else {
         mobileCustomSize?.classList.add('hidden');
-        handleLabelSizeChange({ target: desktopLabelSize });
+        handleLabelSizeChange();
         if (value !== 'multi-label') {
           closeMobileMenu();
         }
@@ -8798,7 +8913,7 @@ function init() {
   // Create canvas renderer
   const canvas = $('#preview-canvas');
   state.renderer = new CanvasRenderer(canvas);
-  state.renderer.setDimensions(state.labelSize.width, state.labelSize.height, state.zoom, state.labelSize.round || false);
+  applyLabelSize();
   // Re-render when async content (barcodes, QR codes) finishes loading
   // Use requestAnimationFrame to batch multiple async loads
   let asyncRenderPending = false;
@@ -9248,6 +9363,7 @@ function init() {
   $('#zoom-in').addEventListener('click', zoomIn);
   $('#zoom-out').addEventListener('click', zoomOut);
   $('#zoom-reset').addEventListener('click', zoomReset);
+  $('#rotate-label').addEventListener('click', rotateLabel);
 
   // Mobile properties panel toggle
   const propsPanel = $('#props-panel');
@@ -9314,7 +9430,7 @@ function init() {
       const id = state.selectedIds[0];
       if (id) {
         modifyElement(id, { align: btn.dataset.align });
-        $('.align-btn').forEach(b => {
+        $$('.align-btn').forEach(b => {
           b.classList.toggle('bg-gray-100', b === btn);
           setAriaChecked(b, b === btn);
         });
@@ -9328,7 +9444,7 @@ function init() {
       const id = state.selectedIds[0];
       if (id) {
         modifyElement(id, { verticalAlign: btn.dataset.valign });
-        $('.valign-btn').forEach(b => {
+        $$('.valign-btn').forEach(b => {
           b.classList.toggle('bg-gray-100', b === btn);
           setAriaChecked(b, b === btn);
         });
@@ -9416,7 +9532,7 @@ function init() {
   let sliderSnapshot = null;
   $('#prop-image-scale').addEventListener('mousedown', () => {
     if (state.selectedIds[0]) {
-      sliderSnapshot = JSON.parse(JSON.stringify(state.elements));
+      sliderSnapshot = snapshotElements();
     }
   });
   $('#prop-image-scale').addEventListener('input', (e) => {
@@ -9491,7 +9607,7 @@ function init() {
   let brightnessSnapshot = null;
   $('#prop-image-brightness').addEventListener('mousedown', () => {
     if (state.selectedIds[0]) {
-      brightnessSnapshot = JSON.parse(JSON.stringify(state.elements));
+      brightnessSnapshot = snapshotElements();
     }
   });
   $('#prop-image-brightness').addEventListener('input', (e) => {
@@ -9535,7 +9651,7 @@ function init() {
   let contrastSnapshot = null;
   $('#prop-image-contrast').addEventListener('mousedown', () => {
     if (state.selectedIds[0]) {
-      contrastSnapshot = JSON.parse(JSON.stringify(state.elements));
+      contrastSnapshot = snapshotElements();
     }
   });
   $('#prop-image-contrast').addEventListener('input', (e) => {

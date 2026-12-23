@@ -786,9 +786,24 @@ export class BLETransport {
   }
 
   /**
+   * Run one job at a time. A status query sent while a label is printing would
+   * end up in the middle of its image data.
+   * @param {Function} job - async function
+   */
+  exclusive(job) {
+    const run = (this._lastJob || Promise.resolve()).then(job);
+    this._lastJob = run.catch(() => {});
+    return run;
+  }
+
+  /**
    * Query all available printer info
    */
-  async queryAll() {
+  queryAll() {
+    return this.exclusive(() => this._queryAll());
+  }
+
+  async _queryAll() {
     if (!this.isConnected()) {
       throw new Error('Not connected');
     }

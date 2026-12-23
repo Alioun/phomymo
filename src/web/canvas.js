@@ -91,6 +91,9 @@ export class CanvasRenderer {
     };
     this.activeZone = 0;   // Currently active zone for editing
 
+    // Label shown a quarter turn from how it sits on the roll (see orientation.js)
+    this.turned = false;
+
     // Dither preview mode - shows how images will look when printed
     this.ditherPreview = false;
     // Cache for dithered preview canvases
@@ -1972,6 +1975,28 @@ export class CanvasRenderer {
   }
 
   /**
+   * Like _renderToPixels, but the way the label sits on the roll.
+   * Designs lying down turn clockwise, as D-series prints do; upright ones turn back.
+   */
+  _renderForPrint(elements) {
+    const shown = this._renderToPixels(elements);
+    if (!this.turned || this.multiLabel.enabled) return shown;
+
+    const { width, height } = shown;
+    const src = new Uint32Array(shown.pixels.buffer);
+    const dst = new Uint32Array(src.length);
+    const clockwise = width >= height;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const dx = clockwise ? height - 1 - y : y;
+        const dy = clockwise ? x : width - 1 - x;
+        dst[dy * height + dx] = src[y * width + x];
+      }
+    }
+    return { pixels: new Uint8ClampedArray(dst.buffer), width: height, height: width };
+  }
+
+  /**
    * Convert RGBA pixels to perceptual grayscale with gamma correction
    * @param {Uint8ClampedArray} pixels - RGBA pixel data
    * @param {number} width - Image width
@@ -2346,7 +2371,7 @@ export class CanvasRenderer {
    * @param {'left' | 'center' | 'right'} alignment - How to align label within printer width (default: 'center')
    */
   getRasterData(elements, printerWidthBytes = DEFAULT_PRINTER_WIDTH_BYTES, printerDpi = 203, ditherMode = 'auto', alignment = 'center') {
-    let { pixels, width, height } = this._renderToPixels(elements);
+    let { pixels, width, height } = this._renderForPrint(elements);
 
     // Scale up for higher DPI printers (e.g., M02 Pro at 300 DPI)
     if (printerDpi > 203) {
@@ -2410,7 +2435,7 @@ export class CanvasRenderer {
    * @param {string} ditherMode - Dither mode: 'auto', 'none', 'threshold', 'floyd-steinberg', 'atkinson', 'ordered'
    */
   getRasterDataRaw(elements, ditherMode = 'auto') {
-    const { pixels, width, height } = this._renderToPixels(elements);
+    const { pixels, width, height } = this._renderForPrint(elements);
     const widthBytes = Math.ceil(width / 8);
     const data = this._pixelsToRaster(pixels, width, height, widthBytes, false, ditherMode);
 

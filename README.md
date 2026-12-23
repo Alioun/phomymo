@@ -114,6 +114,7 @@ Built-in definitions are loaded from `printers.json` at startup.
 | `Arrow keys` | Nudge by 1px |
 | `Shift + Arrow keys` | Nudge by 10px |
 | `Shift + Click` | Add to selection |
+| R | Rotate the label (horizontal or vertical) |
 
 ## Connection Tips
 

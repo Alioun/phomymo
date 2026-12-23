@@ -7,7 +7,7 @@
  * same printer commands work over that port. Nothing has to be installed.
  */
 
-import { BLETransport } from './ble.js?v=108';
+import { BLETransport } from './ble.js?v=109';
 
 // Bluetooth SIG id of the Serial Port Profile
 const SERIAL_PORT_PROFILE = 0x1101;

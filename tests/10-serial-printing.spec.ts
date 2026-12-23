@@ -90,6 +90,23 @@ test.describe('Printing without Web Bluetooth', () => {
     expect(bytes.endsWith('1b 64 00')).toBe(true);
   });
 
+  test('status queries never land inside a label being printed', async ({ page }) => {
+    await fakeBrowser(page);
+    await open(page);
+    await dismissInfoDialog(page);
+    await connectD30(page);
+    await page.click('#print-btn');
+    await expect(page.locator('.toast', { hasText: /Printed|first label is out/ })).toBeVisible({ timeout: 20_000 });
+    // The label is blank, so any set bit in the image came from somewhere else
+    const stray = await page.evaluate(() => {
+      const b: number[] = (window as any).__serial.written;
+      const at = b.findIndex((_, i) => b[i] === 0x1d && b[i + 1] === 0x76 && b[i + 2] === 0x30);
+      const length = (b[at + 4] + b[at + 5] * 256) * (b[at + 6] + b[at + 7] * 256);
+      return b.slice(at + 8, at + 8 + length).filter(Boolean);
+    });
+    expect(stray).toEqual([]);
+  });
+
   test('pressing Print first waits for the printer model', async ({ page }) => {
     await fakeBrowser(page);
     await open(page);

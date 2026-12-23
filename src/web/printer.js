@@ -622,6 +622,11 @@ function rotateRaster90CCW(data, widthBytes, heightLines) {
  * @param {Function} options.onProgress - Progress callback (percent)
  */
 export async function print(transport, rasterData, options = {}) {
+  const job = () => sendToPrinter(transport, rasterData, options);
+  return transport.exclusive ? transport.exclusive(job) : job();
+}
+
+async function sendToPrinter(transport, rasterData, options) {
   const { isBLE = false, deviceName = '', printerModel = 'auto', density = 6, feed = 32, continuous = false, onProgress = null } = options;
   const { data, widthBytes, heightLines } = rasterData;
 
@@ -1190,6 +1195,11 @@ async function printTSPL(transport, data, widthBytes, heightLines, labelWidthMm,
  * @param {Function} onProgress - Progress callback
  */
 export async function printDensityTest(transport, isBLE = true, onProgress = null) {
+  const job = () => sendDensityTest(transport, isBLE, onProgress);
+  return transport.exclusive ? transport.exclusive(job) : job();
+}
+
+async function sendDensityTest(transport, isBLE, onProgress) {
   console.log('Printing density test pattern (using ESC 7 heat command)...');
 
   // Create a test pattern: 8 strips, each 30 pixels tall, 320 pixels wide
