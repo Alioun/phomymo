@@ -2,7 +2,7 @@ name: Deploy to GitHub Pages
 
 on:
   push:
-    branches: [master, firefox-redesign-qr]
+    branches: [master]
     paths:
       - 'src/web/**'
       - '.github/workflows/pages.yml'

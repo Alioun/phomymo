@@ -2,7 +2,9 @@
 
 A free, browser-based label designer for Phomemo thermal printers. No drivers needed - connects via Bluetooth or USB.
 
-**Try it now: https://alioun.github.io/phomymo/** (this fork) or https://phomymo.affordablemagic.net (the original)
+**Try it now: https://alioun.github.io/phomymo/**
+
+> This is an independent fork of [Phomymo by transcriptionstream](https://github.com/transcriptionstream/phomymo). It adds Firefox printing, a redesigned interface and advanced QR codes. It isn't affiliated with the original project or with Phomemo.
 
 <p>
   <img src="screenshot.png" alt="Phomymo Label Designer" width="600" />
@@ -11,7 +13,7 @@ A free, browser-based label designer for Phomemo thermal printers. No drivers ne
 
 ## Quick Start
 
-1. Open https://alioun.github.io/phomymo/ in Chrome (or any Chromium-based browser). In Firefox, start the [Bluetooth bridge](#firefox-and-other-browsers-without-web-bluetooth) first.
+1. Open https://alioun.github.io/phomymo/ in Chrome (or any Chromium-based browser). In Firefox 151 or newer, [pair the printer first](#firefox).
 2. Click **Connect** to pair with your printer via Bluetooth (or **USB** for PM-241)
 3. Design your label and click **Print**
 
@@ -23,22 +25,20 @@ python3 -m http.server 8080
 # Open http://localhost:8080 in Chrome
 ```
 
-**Requires:** Chrome, Edge, or another Chromium-based browser, or Firefox (or another browser without Web Bluetooth) with the [Phomymo Bluetooth bridge](#firefox-and-other-browsers-without-web-bluetooth) running. Android Chrome is supported with full touch UI; iOS is not supported. PM-241 printers require USB (WebUSB, Chromium only).
+**Requires:** Chrome, Edge, or another Chromium-based browser, or [Firefox 151 or newer](#firefox) on a computer. Android Chrome is supported with full touch UI; iOS is not supported. PM-241 printers require USB (WebUSB, Chromium only).
 
-## Firefox (and other browsers without Web Bluetooth)
+## Firefox
 
-Firefox and Safari don't have Web Bluetooth, and Brave turns it off by default. To print from them, run the **Phomymo bridge**: a small Node.js helper that does the Bluetooth part for the page through your operating system's Bluetooth stack. It supports Windows 10/11, macOS and Linux.
+Firefox has no Web Bluetooth, but since version 151 it can use serial ports, and Phomemo printers such as the D30 offer one over Bluetooth. There is nothing to install:
 
-You need [Node.js](https://nodejs.org) 18 or newer. From the Phomymo folder:
+1. Turn the printer on and pair it in your computer's Bluetooth settings.
+2. Click **Connect** in Phomymo and allow serial port access when Firefox asks.
+3. Choose the printer's port. On Windows, the D30 is listed as **JL_SPP**.
+4. Choose your printer model. Firefox can't read it from the printer.
 
-```bash
-cd bridge && npm install && npm start
-# then open http://localhost:8787 in Firefox
-```
+If the port doesn't connect, make sure the printer is awake and not connected to your phone. Shift+click **Connect** lists every serial port, not only Bluetooth ones. On Linux, a Bluetooth printer only gets a serial port after `rfcomm bind`.
 
-Once installed, `node bridge/phomymo-bridge.mjs` starts it too. Click **Connect** and choose your printer in the in-app picker. Everything else works the same as in Chrome: printer status, all print protocols, and so on.
-
-The bridge only listens on `127.0.0.1`. It only accepts pages from `localhost`, alioun.github.io, phomymo.affordablemagic.net, and origins you add with `--allow-origin`, so other websites can't use your Bluetooth. If Phomymo can't find the bridge, it shows these instructions with a **Retry** button. `--mock` simulates a D30 without any hardware. See [bridge/README.md](bridge/README.md) for options, platform notes and the protocol.
+Safari, older Firefox versions and Firefox for Android can design and export labels but not print. For those, and for printers without a serial port, there is an optional [local helper](bridge/README.md).
 
 ## Features
 
@@ -181,6 +181,7 @@ phomymo/
 │       ├── storage.js     # localStorage persistence
 │       ├── templates.js   # Variable substitution & CSV
 │       ├── ble.js         # Web Bluetooth transport
+│       ├── serial.js      # Bluetooth printing over Web Serial (Firefox)
 │       ├── bridge-bluetooth.js # Web Bluetooth shim + device picker for the bridge
 │       ├── usb.js         # WebUSB transport
 │       ├── printer.js     # Print protocols
@@ -191,7 +192,7 @@ phomymo/
 │           ├── errors.js     # Error handling
 │           └── validation.js # Input validation
 ├── bridge/
-│   └── phomymo-bridge.mjs # Local Bluetooth bridge for Firefox etc.
+│   └── phomymo-bridge.mjs # Optional Bluetooth helper for older browsers
 └── README.md
 ```
 
@@ -205,10 +206,6 @@ Protocol research and inspiration:
 
 Libraries: [JsBarcode](https://github.com/lindell/JsBarcode), [node-qrcode](https://github.com/soldair/node-qrcode), [jsPDF](https://github.com/parallax/jsPDF)
 
-## Support the Project
-
-If Phomymo is useful to you, consider [making a donation](https://donate.stripe.com/7sY7sMese0182tXgn8eAg00) to support ongoing development.
-
 ## License
 
-MIT License - see LICENSE file for details.
+MIT License, as stated by the [original project](https://github.com/transcriptionstream/phomymo).

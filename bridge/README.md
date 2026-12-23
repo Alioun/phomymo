@@ -1,6 +1,7 @@
 # Phomymo Bluetooth bridge
 
-Firefox (and Safari, and Brave with default settings) don't have Web Bluetooth, so a web page can't talk to your printer directly. The bridge is a small Node.js program that runs on your computer and does the Bluetooth part for the page. Phomymo then works the same as it does in Chrome.
+**You probably don't need this.** Firefox 151 and newer can print without it: see the main README. The bridge is an optional fallback for browsers with neither Web Bluetooth nor Web Serial (Safari, older Firefox), and for printers that don't show up as a serial port.
+ The bridge is a small Node.js program that runs on your computer and does the Bluetooth part for the page. Phomymo then works the same as it does in Chrome.
 
 ## Start it
 
@@ -14,7 +15,7 @@ Then open **http://localhost:8787** in Firefox and click **Connect**. Keep the t
 
 Once dependencies are installed, `node bridge/phomymo-bridge.mjs` from the Phomymo folder starts it too.
 
-The hosted app at https://phomymo.affordablemagic.net also finds a running bridge. Opening http://localhost:8787 is still the simplest option, because that page always matches your bridge version.
+In browsers without Web Serial, the hosted app at https://alioun.github.io/phomymo/ also finds a running bridge. Opening http://localhost:8787 is still the simplest option, because that page always uses the bridge and matches its version.
 
 ## Options
 
@@ -29,7 +30,7 @@ The hosted app at https://phomymo.affordablemagic.net also finds a running bridg
 ## Security
 
 - The bridge listens on the loopback interface only (`127.0.0.1` / `::1`), so other machines on your network can't reach it.
-- A page can only open the Bluetooth WebSocket if its origin is allowed. The defaults are `http://localhost:<port>`, `http://127.0.0.1:<port>`, `https://phomymo.affordablemagic.net` and `https://alioun.github.io`. Any other website you visit is refused, and so are requests with no `Origin` header. The bridge also checks the `Host` header, which guards against DNS rebinding.
+- A page can only open the Bluetooth WebSocket if its origin is allowed. The defaults are `http://localhost:<port>`, `http://127.0.0.1:<port>` and `https://alioun.github.io`. Any other website you visit is refused, and so are requests with no `Origin` header. The bridge also checks the `Host` header, which guards against DNS rebinding.
 - When a page closes, the bridge stops that page's scans and disconnects its printers.
 
 ## Platform notes

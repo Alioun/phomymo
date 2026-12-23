@@ -5,7 +5,8 @@
  */
 
 import { CanvasRenderer } from './canvas.js?v=118';
-import { BLETransport, detectBluetoothBridge, hasNativeBluetooth } from './ble.js?v=107';
+import { BLETransport, detectBluetoothBridge, hasNativeBluetooth } from './ble.js?v=108';
+import { SerialTransport } from './serial.js?v=1';
 import { USBTransport } from './usb.js?v=102';
 import { print, printDensityTest, isDSeriesPrinter, isP12Printer, isA30Printer, isTapePrinter, isPM241Printer, isTSPLPrinter, isRotatedPrinter, getPrinterWidthBytes, getPrinterDpi, getPrinterAlignment, getPrinterDescription, isDeviceRecognized, getMatchedPattern, loadPrinterDefinitions, getAllPrinterDefinitions, getPrinterDefinition, getCustomPrinterDefinitions, saveCustomPrinterDefinition, deleteCustomPrinterDefinition, isBuiltinPrinter, resetBuiltinPrinter, getAvailableProtocols, getAvailableLabelPresets, getDetectedDefinition } from './printer.js?v=129';
 import {
@@ -5611,7 +5612,9 @@ function showPrinterModelPrompt(deviceName) {
   // Reset state
   select.value = '';
   confirmBtn.disabled = true;
-  $('#prompt-device-name').textContent = deviceName;
+  $('#prompt-model-desc').textContent = state.transport instanceof SerialTransport
+    ? "This browser can't read the model from the printer, so choose it here."
+    : `We don't recognise ${deviceName}`;
 
   // Store device name for confirm handler
   dialog._deviceName = deviceName;
@@ -5670,32 +5673,32 @@ function initPrinterModelPrompt() {
  * @param {MouseEvent} event - Click event (shift+click shows all devices)
  */
 async function handleConnect(event) {
-  // No native Web Bluetooth (Firefox, Safari...): look for the Phomymo bridge
-  // again - it may have been started (or stopped) since the page loaded
-  if (state.connectionType === 'ble' && !hasNativeBluetooth() && window.isSecureContext) {
-    const found = await detectBluetoothBridge({ force: true });
-    applyBluetoothAvailability(found);
-    if (!found) {
-      showCompatibilityWarnings(); // explains how to start the bridge
-      return;
-    }
-    state.canPrint = true;
+  // The optional bridge may have been started or stopped since the page loaded
+  if (state.connectionType === 'ble' && shouldProbeBridge()) {
+    await detectBluetoothBridge({ force: true });
+    refreshPrintSupport();
   }
 
-  // No transports at all → tell the user which browsers do work
-  if (!state.canPrint) {
-    alert(
-      'Printing is not available in this browser.\n\n' +
-      'Bluetooth and USB printing are both unavailable. Please use Chrome, ' +
-      'Edge, Opera, or another Chromium-based browser to print.'
-    );
+  // This connection can't work here → say which browsers do
+  if (!state.canPrint || (state.connectionType === 'ble' && !bluetoothRoute())) {
+    showCompatibilityDialog();
     return;
   }
+
+  const isBLE = state.connectionType === 'ble';
+  const viaSerial = isBLE && bluetoothRoute() === 'serial';
+  const choosePort = event?.choosePort ?? false;
 
   // Shift+Click bypasses device filter to show all Bluetooth devices
   const showAllDevices = event?.shiftKey ?? false;
   if (showAllDevices) {
     console.log('Shift+Click detected: will show all Bluetooth devices');
+  }
+
+  // The browser's port list is cryptic, so explain it until a first connection has worked
+  if (viaSerial && !safeStorageGet(STORAGE_SERIAL_OK)
+      && (choosePort || showAllDevices || !(await SerialTransport.knownPort()))) {
+    if (!(await showSerialGuide())) return;
   }
 
   const btn = $('#connect-btn');
@@ -5705,17 +5708,14 @@ async function handleConnect(event) {
     state.connecting = true;
     btn.disabled = true;
     setButtonLabel(btn, 'Connecting…');
-    setStatus(showAllDevices
+    setStatus(viaSerial
+      ? 'Connecting to your printer. This can take a few seconds.'
+      : showAllDevices
       ? 'Choose your printer in the browser pop-up (showing all devices).'
       : 'Choose your printer in the browser pop-up. Not listed? Turn it on and close the Phomemo phone app.');
 
-    const isBLE = state.connectionType === 'ble';
-
     if (isBLE) {
-      if (!BLETransport.isAvailable()) {
-        throw new Error('Bluetooth is not supported');
-      }
-      state.transport = BLETransport.getShared();
+      state.transport = viaSerial ? SerialTransport.getShared() : BLETransport.getShared();
     } else {
       if (!USBTransport.isAvailable()) {
         throw new Error('USB is not supported');
@@ -5723,7 +5723,7 @@ async function handleConnect(event) {
       state.transport = USBTransport.getShared();
     }
 
-    await state.transport.connect({ showAllDevices });
+    await state.transport.connect({ showAllDevices, choosePort });
 
     if (!state.transport.isConnected()) {
       throw new Error('Connection failed');
@@ -5732,6 +5732,7 @@ async function handleConnect(event) {
     updateConnectionStatus(true);
     setButtonLabel(btn, originalText);
     watchForDisconnect(state.transport);
+    if (viaSerial) safeStorageSet(STORAGE_SERIAL_OK, 'true');
 
     // Check device recognition and handle accordingly
     const deviceName = state.transport.getDeviceName?.() || '';
@@ -5797,7 +5798,14 @@ async function handleConnect(event) {
     const message = friendlyConnectError(error);
     setStatus(message, { error: true });
     // A dismissed chooser is a choice, not a failure: no error toast
-    showToast(message, isChooserCancel(error) ? 'info' : 'error');
+    if (viaSerial && !isChooserCancel(error)) {
+      showToast(message, 'error', 12000, {
+        label: 'Choose port',
+        onClick: () => handleConnect({ choosePort: true }),
+      });
+    } else {
+      showToast(message, isChooserCancel(error) ? 'info' : 'error');
+    }
     setButtonLabel(btn, originalText);
     updateConnectionStatus(false);
   } finally {
@@ -5808,7 +5816,7 @@ async function handleConnect(event) {
 
 /** True when a NotFoundError means the user closed the device chooser */
 function isChooserCancel(error) {
-  return error?.name === 'NotFoundError' && /cancel|chooser|no device selected/i.test(error.message || '');
+  return error?.name === 'NotFoundError' && /cancel|chooser|no (device|port) selected/i.test(error.message || '');
 }
 
 /**
@@ -5946,6 +5954,8 @@ function announcePrinted(count) {
 }
 
 const STORAGE_FIRST_PRINT = 'phomymo_first_print_done';
+const STORAGE_SERIAL_OK = 'phomymo_serial_ok';
+const STORAGE_COMPAT_SEEN = 'phomymo_compat_seen';
 
 /**
  * Make sure a printer is connected, connecting first if needed.
@@ -5956,6 +5966,11 @@ async function ensureConnected() {
   if (state.transport?.isConnected()) return true;
   setStatus('Connecting…');
   await handleConnect();
+  // Printing before the model is known would use the wrong commands
+  if (!$('#printer-model-prompt').classList.contains('hidden')) {
+    setStatus('Choose your printer model, then press Print.');
+    return false;
+  }
   return !!state.transport?.isConnected();
 }
 
@@ -6805,14 +6820,13 @@ function isKeyboardOwningTarget(el) {
   return !!el.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="radiogroup"], [role="menu"], [role="listbox"]');
 }
 
-/** True while a modal overlay (dialog, bridge picker, compatibility warning) is showing */
+/** True while a modal overlay (dialog, bridge picker) is showing */
 function isModalOpen() {
   const visible = (el) => {
     if (!el || el.classList.contains('hidden')) return false;
     const cs = getComputedStyle(el);
     return cs.display !== 'none' && cs.visibility !== 'hidden' && cs.pointerEvents !== 'none' && el.getClientRects().length > 0;
   };
-  if (visible(document.getElementById('compatibility-warning'))) return true;
   return [...document.querySelectorAll('body > .fixed.inset-0')].some(visible);
 }
 
@@ -7201,13 +7215,12 @@ function hideShortcutsModal() {
  */
 function disableUnsupportedConnOptions(selectEl) {
   if (!selectEl) return;
-  // Bluetooth is native Web Bluetooth or the local Phomymo bridge (Firefox etc.)
-  const hasBluetooth = BLETransport.isAvailable();
+  const hasBluetooth = bluetoothRoute() !== null;
   const hasUsb = 'usb' in navigator;
   for (const opt of selectEl.options) {
     if (opt.value === 'ble') {
       opt.disabled = !hasBluetooth;
-      opt.title = hasBluetooth ? '' : 'Bluetooth printing in this browser needs the Phomymo Bridge running';
+      opt.title = hasBluetooth ? '' : 'Bluetooth printing isn\'t supported in this browser';
     } else if (opt.value === 'usb' && !hasUsb) {
       opt.disabled = true;
       opt.title = 'USB printing isn\'t supported in this browser';
@@ -7216,240 +7229,96 @@ function disableUnsupportedConnOptions(selectEl) {
 }
 
 /**
- * Check browser compatibility. Browsers without Web Bluetooth (Firefox,
- * Safari...) first look for the local Phomymo bridge; the warning overlay is
- * shown only once that probe has finished.
+ * How this browser reaches a Bluetooth printer:
+ * - 'native': Web Bluetooth (Chrome, Edge)
+ * - 'bridge': the optional local Phomymo bridge, when it's running
+ * - 'serial': the printer's Bluetooth serial port (Firefox 151+)
+ * - null: it can't
  */
-function checkCompatibility() {
-  if (!hasNativeBluetooth() && window.isSecureContext) {
-    state.canPrint = true; // provisional until the probe finishes; Connect probes again anyway
-    detectBluetoothBridge().then((found) => {
-      applyBluetoothAvailability(found);
-      showCompatibilityWarnings();
-    });
-    return true;
-  }
-  showCompatibilityWarnings();
-  return true; // Always return true to allow app to initialize
+function bluetoothRoute() {
+  if (hasNativeBluetooth()) return 'native';
+  if (BLETransport.usesBridge()) return 'bridge';
+  if (SerialTransport.isAvailable()) return 'serial';
+  return null;
 }
 
 /**
- * Refresh connection options after the bridge probe. Switches to Bluetooth
- * when the bridge appears and nothing is connected yet.
- * @param {boolean} bridgeFound
+ * Whether to look for the optional bridge. Browsers with Web Serial don't need
+ * it, so there it's only used when the page itself is opened from the bridge.
  */
-function applyBluetoothAvailability(bridgeFound) {
+function shouldProbeBridge() {
+  if (hasNativeBluetooth() || !window.isSecureContext) return false;
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+  return local || !SerialTransport.isAvailable();
+}
+
+/** Work out what can print here and update the connection options to match */
+function refreshPrintSupport() {
+  state.canPrint = window.isSecureContext && (bluetoothRoute() !== null || 'usb' in navigator);
   disableUnsupportedConnOptions($('#conn-type'));
   disableUnsupportedConnOptions($('#mobile-conn-type'));
-  if (bridgeFound && state.connectionType !== 'ble' && !state.transport?.isConnected?.()) {
-    state.connectionType = 'ble';
-    if ($('#conn-type')) $('#conn-type').value = 'ble';
-    if ($('#mobile-conn-type')) $('#mobile-conn-type').value = 'ble';
-  }
-  if (bridgeFound) setStatus('Bluetooth ready via the Phomymo Bridge');
 }
 
 /**
- * HTML for the "start the Phomymo bridge" instructions in the compatibility overlay
+ * Check browser compatibility on load. A browser that can't print gets one
+ * short notice on the first visit; after that, only when Connect is pressed.
  */
-function bridgeHelpHtml() {
-  const command = 'cd bridge &amp;&amp; npm install &amp;&amp; npm start';
-  return `
-          <div class="rounded-lg border border-gray-200 p-4 space-y-3">
-            <div>
-              <h4 class="font-semibold text-gray-900 text-sm">Print over Bluetooth with the Phomymo Bridge</h4>
-              <p class="text-xs text-gray-600 mt-1">This browser has no Web Bluetooth, but a small helper app on your computer can talk to the printer for it. It needs <a href="https://nodejs.org" target="_blank" rel="noopener" class="underline hover:text-gray-900">Node.js</a> 18 or newer. In your Phomymo folder (<code class="font-mono">git clone https://github.com/transcriptionstream/phomymo</code>), run:</p>
-            </div>
-            <div class="flex items-center gap-2">
-              <code class="flex-1 min-w-0 overflow-x-auto whitespace-nowrap rounded-lg bg-gray-900 text-gray-100 font-mono text-xs px-3 py-2">${command}</code>
-              <button id="bridge-copy-btn" type="button" data-command="${command}" class="flex-shrink-0 px-3 py-2 text-xs font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 focus-visible:ring-offset-2">Copy</button>
-            </div>
-            <p class="text-xs text-gray-500">Already installed? <code class="font-mono">node bridge/phomymo-bridge.mjs</code> starts it too. Then click Retry, or open <a href="http://localhost:8787" class="underline hover:text-gray-900">http://localhost:8787</a>. Prefer no setup? Chrome, Edge and Opera print without the bridge.</p>
-            <div class="flex items-center gap-3">
-              <button id="bridge-retry-btn" type="button" class="px-4 py-2 text-sm font-medium text-white bg-gray-900 rounded-lg hover:bg-gray-800 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-900 focus-visible:ring-offset-2">Retry</button>
-              <p id="bridge-retry-msg" class="text-xs text-gray-600" role="status" aria-live="polite"></p>
-            </div>
-          </div>`;
+async function checkCompatibility() {
+  refreshPrintSupport();
+  if (shouldProbeBridge()) {
+    await detectBluetoothBridge();
+    refreshPrintSupport();
+  }
+  if (!state.canPrint && !safeStorageGet(STORAGE_COMPAT_SEEN)) showCompatibilityDialog();
+}
+
+/** Say which browsers can print, and what still works in this one */
+function showCompatibilityDialog() {
+  $('#compat-text').textContent = window.isSecureContext
+    ? 'To print, use Firefox 151 or newer, Chrome or Edge on a computer, or Chrome on Android.'
+    : 'Printing only works when this page is opened over HTTPS.';
+  openModal('#compat-dialog', ['#compat-close'], () => {
+    safeStorageSet(STORAGE_COMPAT_SEEN, 'true');
+  });
 }
 
 /**
- * Work out what can print in this browser and show the warning overlay if
- * something is missing.
+ * Explain the browser's serial port list before it opens.
+ * @returns {Promise<boolean>} true to go on and choose a port
  */
-function showCompatibilityWarnings() {
-  const warnings = [];
-  let canPrint = true;
+function showSerialGuide() {
+  return new Promise((resolve) => {
+    openModal('#serial-guide', ['#serial-guide-continue', '#serial-guide-cancel'],
+      (button) => resolve(button === '#serial-guide-continue'));
+  });
+}
 
-  if (!window.isSecureContext) {
-    warnings.push('HTTPS required for printing - this app must be served over a secure connection');
-    canPrint = false;
+/**
+ * Show a dialog until one of its buttons, Escape or the backdrop closes it.
+ * @param {string} selector - The overlay
+ * @param {string[]} buttons - Buttons that close it
+ * @param {(button: string|null) => void} onClose - Gets the button used, or null when dismissed
+ */
+function openModal(selector, buttons, onClose) {
+  const overlay = $(selector);
+  if (!overlay.classList.contains('hidden')) return;
+  const listeners = new AbortController();
+  const close = (button) => {
+    listeners.abort();
+    overlay.classList.add('hidden');
+    onClose(button);
+  };
+  for (const button of buttons) {
+    $(button).addEventListener('click', () => close(button), { signal: listeners.signal });
   }
-
-  const hasBluetooth = BLETransport.isAvailable();
-  const viaBridge = BLETransport.usesBridge();
-  const hasUsb = 'usb' in navigator;
-  // The bridge can help any browser that lacks Web Bluetooth (over loopback)
-  const offerBridge = !hasBluetooth && window.isSecureContext;
-
-  if (!hasBluetooth) {
-    warnings.push(offerBridge
-      ? 'Bluetooth printing in this browser needs the Phomymo Bridge, which isn\'t running'
-      : 'Bluetooth printing isn\'t supported in this browser');
-  }
-  // With the bridge, Bluetooth covers every printer except the USB-only PM-241
-  if (!hasUsb && !viaBridge) {
-    warnings.push('USB printing isn\'t supported in this browser');
-  }
-
-  // Need at least one transport to print at all
-  if (!hasBluetooth && !hasUsb) {
-    canPrint = false;
-  }
-
-  // Store print capability in state for disabling print buttons
-  state.canPrint = canPrint;
-
-  $('#compatibility-warning')?.remove();
-
-  if (warnings.length > 0) {
-    // Say what still works when only one transport is missing
-    let subtitle = 'Printing requires Chrome, Edge, Opera or another Chromium-based browser';
-    if (offerBridge && !hasUsb) {
-      subtitle = 'Start the Phomymo Bridge to print over Bluetooth from this browser';
-    } else if (canPrint && !hasBluetooth) {
-      subtitle = offerBridge
-        ? 'USB printing is available. For Bluetooth printing, start the Phomymo Bridge below.'
-        : 'USB printing is available. For Bluetooth printing, use Chrome, Edge or Opera on desktop.';
-    } else if (canPrint && !hasUsb) {
-      subtitle = 'Bluetooth printing is available. For USB printing, use Chrome, Edge or Opera on desktop.';
-    }
-
-    const overlay = document.createElement('div');
-    overlay.id = 'compatibility-warning';
-    overlay.className = 'fixed inset-0 bg-gray-900/60 backdrop-blur-sm flex items-center justify-center z-50 p-4';
-    overlay.innerHTML = `
-      <div class="bg-white rounded-2xl shadow-2xl w-[600px] max-w-full max-h-full overflow-y-auto">
-        <!-- Header -->
-        <div class="bg-gradient-to-r from-amber-500 to-orange-500 px-5 py-4 text-white relative">
-          <div class="flex items-center gap-3">
-            <div class="w-10 h-10 bg-white/20 rounded-lg flex items-center justify-center">
-              <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
-            </div>
-            <div>
-              <h3 class="text-lg font-bold">Limited Browser Support</h3>
-              <p class="text-amber-100 text-xs">${subtitle}</p>
-            </div>
-          </div>
-        </div>
-
-        <!-- Content -->
-        <div class="p-5 space-y-4">
-          <!-- Warning Messages -->
-          <div class="bg-amber-50 rounded-lg p-3 border border-amber-200">
-            <div class="flex items-start gap-2">
-              <svg class="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-              <div class="text-sm text-gray-700 space-y-1">
-                ${warnings.map(w => `<p>${w}</p>`).join('')}
-              </div>
-            </div>
-          </div>
-${offerBridge ? bridgeHelpHtml() : ''}
-
-          <!-- Still Available -->
-          <div class="grid grid-cols-2 gap-3">
-            <div class="bg-green-50 rounded-lg p-3 border border-green-100">
-              <div class="flex items-center gap-2 mb-1">
-                <div class="w-6 h-6 bg-green-500 rounded flex items-center justify-center">
-                  <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-                </div>
-                <h4 class="font-semibold text-gray-900 text-sm">Design Labels</h4>
-              </div>
-              <p class="text-xs text-gray-600">Create text, barcodes, QR codes, shapes</p>
-            </div>
-            <div class="bg-green-50 rounded-lg p-3 border border-green-100">
-              <div class="flex items-center gap-2 mb-1">
-                <div class="w-6 h-6 bg-green-500 rounded flex items-center justify-center">
-                  <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-                </div>
-                <h4 class="font-semibold text-gray-900 text-sm">Save & Export</h4>
-              </div>
-              <p class="text-xs text-gray-600">Save designs, export as JSON, PDF, or PNG</p>
-            </div>
-          </div>
-
-          <!-- User Manual Link -->
-          <a href="docs/manual.html" target="_blank" rel="noopener" class="flex items-center justify-center gap-2 w-full px-4 py-2 bg-blue-50 text-blue-700 rounded-lg border border-blue-200 hover:bg-blue-100 transition-colors text-sm font-medium">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>
-            Read the User Manual
-          </a>
-
-          <!-- Supported Printers (compact) -->
-          <div class="bg-gray-50 rounded-lg p-3 border border-gray-200">
-            <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Supported Printers</p>
-            <p class="text-xs text-gray-700">P12, A30, M02-M260, M04S, T02, D30-D110, D520, Q30/Q30S, PM-241</p>
-          </div>
-
-          <!-- Action Button -->
-          <button id="dismiss-warning-btn" class="w-full px-6 py-2.5 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors font-medium">
-            Continue to Designer
-          </button>
-        </div>
-
-        <!-- Footer -->
-        <div class="bg-gray-50 px-5 py-3 border-t border-gray-100 flex items-center justify-between">
-          <div class="flex items-center gap-3">
-            <p class="text-xs text-gray-400">Not affiliated with Phomemo</p>
-            <a href="https://donate.stripe.com/7sY7sMese0182tXgn8eAg00" target="_blank" rel="noopener" class="inline-flex items-center gap-1 px-2 py-1 text-pink-600 text-xs hover:text-pink-700 transition-colors">
-              <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
-              Donate
-            </a>
-          </div>
-          <a href="https://affordablemagic.net" target="_blank" rel="noopener" class="inline-flex items-center gap-2 px-3 py-1.5 bg-white border border-gray-200 rounded-lg hover:border-gray-300 hover:shadow-sm transition-all">
-            <img src="https://affordablemagic.net/affordablemagic-400w.png" alt="Affordable Magic" class="h-4">
-            <span class="text-xs font-medium text-gray-700">An Affordable Magic Product</span>
-          </a>
-        </div>
-      </div>
-    `;
-    document.body.appendChild(overlay);
-
-    // Set up dismiss button
-    document.getElementById('dismiss-warning-btn').addEventListener('click', () => {
-      overlay.remove();
-    });
-
-    // Bridge instructions: copy the command, retry the probe
-    $('#bridge-copy-btn')?.addEventListener('click', async (e) => {
-      const btn = e.currentTarget;
-      try {
-        await navigator.clipboard.writeText(btn.dataset.command);
-        btn.textContent = 'Copied';
-      } catch {
-        btn.textContent = 'Select & copy';
-      }
-      setTimeout(() => { btn.textContent = 'Copy'; }, 2000);
-    });
-    $('#bridge-retry-btn')?.addEventListener('click', async (e) => {
-      const btn = e.currentTarget;
-      const msg = $('#bridge-retry-msg');
-      btn.disabled = true;
-      msg.textContent = 'Looking for the bridge…';
-      const found = await detectBluetoothBridge({ force: true });
-      applyBluetoothAvailability(found);
-      if (found) {
-        state.canPrint = window.isSecureContext;
-        overlay.remove();
-        return;
-      }
-      btn.disabled = false;
-      msg.textContent = 'Still can\'t reach the bridge on 127.0.0.1:8787. Is it running?';
-      // The bridge only answers pages from known addresses; self-hosted copies must be allowed
-      const knownOrigins = ['https://phomymo.affordablemagic.net', 'https://alioun.github.io'];
-      if (!knownOrigins.includes(location.origin) && location.port !== '8787') {
-        msg.textContent += ` If it is, start it with --allow-origin ${location.origin}`;
-      }
-    });
-  }
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) close(null); }, { signal: listeners.signal });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopPropagation();
+    close(null);
+  }, { signal: listeners.signal, capture: true });
+  overlay.classList.remove('hidden');
 }
 
 // =============================================================================
@@ -8894,9 +8763,7 @@ function initPrinterDefsManager() {
  * Initialize the application
  */
 function init() {
-  if (!checkCompatibility()) {
-    return;
-  }
+  checkCompatibility();
 
   // Configure error handlers
   configureErrorHandlers({
@@ -8971,7 +8838,7 @@ function init() {
   const connType = $('#conn-type');
   disableUnsupportedConnOptions(connType);
   // If default ('ble') isn't supported, fall back to USB when available
-  if (!('bluetooth' in navigator) && 'usb' in navigator) {
+  if (!bluetoothRoute() && 'usb' in navigator) {
     state.connectionType = 'usb';
     if (connType) connType.value = 'usb';
   }

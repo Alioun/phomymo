@@ -37,7 +37,6 @@ const PROTOCOL_VERSION = 1;
 const DEFAULT_PORT = 8787;
 const WEB_ROOT = path.resolve(__dirname, '..', 'src', 'web');
 const DEFAULT_REMOTE_ORIGINS = [
-  'https://phomymo.affordablemagic.net',
   'https://alioun.github.io',
 ];
 

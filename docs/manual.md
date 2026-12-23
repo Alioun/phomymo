@@ -1,6 +1,6 @@
 # Phomymo User Manual
 
-A guide to designing and printing labels with the Phomymo label designer.
+A guide to designing and printing labels with the Phomymo label designer. This is the manual for an independent fork of [Phomymo by transcriptionstream](https://github.com/transcriptionstream/phomymo).
 
 ## Table of Contents
 
@@ -15,7 +15,7 @@ A guide to designing and printing labels with the Phomymo label designer.
 
 ## Getting Started
 
-Open [phomymo.affordablemagic.net](https://phomymo.affordablemagic.net) in Chrome, Edge, or another Chromium-based browser. The app works on desktop and Android - iOS is not supported due to Web Bluetooth limitations.
+Open [alioun.github.io/phomymo](https://alioun.github.io/phomymo/) in Chrome, Edge or another Chromium-based browser, or in Firefox 151 or newer on a computer. The app also works in Chrome on Android. Printing from iOS is not supported.
 
 ![App loaded](screenshots/01-getting-started/01-app-loaded.png)
 
@@ -34,6 +34,13 @@ The interface has three main areas:
 1. Click **Connect** in the top toolbar
 2. Select your Phomemo printer from the Bluetooth device picker
 3. The app auto-detects your printer model and configures the correct settings
+
+#### In Firefox
+
+1. Turn the printer on and pair it in your computer's Bluetooth settings
+2. Click **Connect**, then **Choose port**, and allow serial port access when Firefox asks
+3. Choose the printer's port (on Windows, the D30 is listed as **JL_SPP**)
+4. Choose your printer model
 
 You can also use **USB** for PM-241 shipping label printers by switching the connection type dropdown.
 
