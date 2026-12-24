@@ -247,8 +247,8 @@ const state = {
   dragMoved: false,         // Pointer has moved far enough to count as a drag
   // Zoom state
   zoom: 1,
-  // Measuring preferences. screen: physical pixels per mm, once calibrated
-  layout: { margin: 1, rulers: true, snap: true, screen: null },
+  // Measuring preferences. screen: physical pixels per mm, once calibrated with screenObject
+  layout: { margin: 1, rulers: true, snap: true, screen: null, screenObject: null },
   // Dither preview mode (shows how images will look when printed)
   ditherPreview: false,
   // Print settings
@@ -2853,11 +2853,12 @@ function saveLayoutSettings() {
 /** Read the saved margin, ruler and snapping preferences */
 function loadLayoutSettings() {
   const saved = safeJsonParse(safeStorageGet(LAYOUT_KEY), null) || {};
-  const { margin, rulers, snap, screen } = saved;
+  const { margin, rulers, snap, screen, screenObject } = saved;
   if (Number.isFinite(margin)) state.layout.margin = Math.max(0, Math.min(MAX_MARGIN_MM, margin));
   if (typeof rulers === 'boolean') state.layout.rulers = rulers;
   if (typeof snap === 'boolean') state.layout.snap = snap;
   if (Number.isFinite(screen) && screen > 0) state.layout.screen = screen;
+  if (Object.hasOwn(SCREEN_OBJECTS, screenObject)) state.layout.screenObject = screenObject;
 }
 
 const MAX_MARGIN_MM = 20;
@@ -3379,7 +3380,25 @@ function hideReadout() {
   $('#size-readout')?.classList.add('hidden');
 }
 
-const CARD_MM = { width: 85.6, height: 53.98 };
+/**
+ * Everyday things with a fixed size, to hold against the screen (mm).
+ * `strip`: only the lower part is drawn, the rest reaches past the top of the window.
+ */
+const SCREEN_OBJECTS = {
+  a4: { name: 'A4 sheet', width: 210, height: 297, strip: true, how: 'Hold an A4 sheet upright against the screen, with its short edge on the bottom line. Move the slider until the outline is exactly as wide as the sheet.' },
+  a5: { name: 'A4 sheet, folded in half', width: 148.5, height: 210, strip: true, how: 'Fold an A4 sheet in half, short edge to short edge. Hold it upright against the screen, with its short edge on the bottom line. Move the slider until the outline is exactly as wide as the folded sheet.' },
+  card: { name: 'Bank or ID card', width: 85.6, height: 53.98, round: 3.18, how: 'Hold a bank card, ID card or driving licence flat against the screen, over the outline. Move the slider until the outline is exactly as high as the card.' },
+  note5: { name: '€5 note', width: 120, height: 62 },
+  note10: { name: '€10 note', width: 127, height: 67 },
+  note20: { name: '€20 note', width: 133, height: 72 },
+  note50: { name: '€50 note', width: 140, height: 77 },
+  coin2: { name: '€2 coin', width: 25.75, height: 25.75, round: 13 },
+  coin1: { name: '€1 coin', width: 23.25, height: 23.25, round: 12 },
+  ruler10: { name: 'Ruler, 10 cm', width: 100, height: 12, ruler: true },
+  ruler5: { name: 'Ruler, 5 cm', width: 50, height: 12, ruler: true },
+};
+const STRIP_HEIGHT = 120;
+const MAX_SCREEN_PX_PER_MM = 9;
 const DEFAULT_SCREEN_PX_PER_MM = 96 / 25.4;
 
 /** CSS pixels in a real millimetre on this screen, at the current browser zoom */
@@ -3399,23 +3418,74 @@ function zoomToRealSize() {
   setStatus('Label shown at its real size');
 }
 
-function drawCardOutline() {
-  const pxPerMm = Number($('#screen-size-slider').value);
-  const card = $('#screen-size-card');
-  card.style.width = `${CARD_MM.width * pxPerMm}px`;
-  card.style.height = `${CARD_MM.height * pxPerMm}px`;
+let outlineScale = DEFAULT_SCREEN_PX_PER_MM; // CSS px per mm the outline is drawn at
+
+const screenObject = () => SCREEN_OBJECTS[$('#screen-size-object').value];
+
+function drawScreenOutline() {
+  const slider = $('#screen-size-slider');
+  const { width, height, strip, round } = screenObject();
+  const outline = $('#screen-size-outline');
+  outline.style.width = `${width * outlineScale}px`;
+  outline.style.height = `${strip ? STRIP_HEIGHT : height * outlineScale}px`;
+  outline.style.borderRadius = `${(round || 0) * outlineScale}px`;
+  slider.setAttribute('aria-valuetext', `${formatMm(outlineScale * 25.4)} pixels per inch`);
+  const full = Number(slider.max) < MAX_SCREEN_PX_PER_MM && outlineScale >= Number(slider.max) - 0.01;
+  $('#screen-size-full').classList.toggle('hidden', !full);
+}
+
+/** Fit the dialog and the slider's range to the chosen thing */
+function layoutScreenObject() {
+  const object = screenObject();
+  const { name, width, how, strip, ruler } = object;
+  const dialog = $('#screen-size-dialog .dialog');
+  // Room for sharp screens too, so the dialog keeps its width while the slider moves
+  dialog.style.width = `${Math.max(480, width * 7 + 42)}px`;
+  $('#screen-size-help').textContent = `${how || (ruler
+    ? `Hold a ruler against the screen, along the bottom line. Move the slider until the outline is exactly ${width / 10} cm long.`
+    : `Hold the ${name.split(' ')[1]} flat against the screen, over the outline. Move the slider until both are exactly the same size.`)} You only do this once per screen.`;
+
+  const outline = $('#screen-size-outline');
+  outline.classList.toggle('is-strip', !!strip);
+  outline.classList.toggle('is-ruler', !!ruler);
+  outline.textContent = ruler ? `${width / 10} cm` : name;
+
+  // A card is matched by its height, so its sides may be cut off on a phone
+  const widest = object === SCREEN_OBJECTS.card ? MAX_SCREEN_PX_PER_MM : $('.screen-size-frame').clientWidth / width;
+  const slider = $('#screen-size-slider');
+  slider.max = Math.min(MAX_SCREEN_PX_PER_MM, widest);
+  outlineScale = Math.min(outlineScale, Number(slider.max));
+  slider.value = outlineScale;
+  drawScreenOutline();
+}
+
+/** Things too wide for this window can't be chosen */
+function fillScreenObjects() {
+  const select = $('#screen-size-object');
+  const room = Math.min(window.innerWidth, document.documentElement.clientWidth) - 74;
+  const fits = ({ width }) => width * outlineScale <= room;
+  for (const option of select.options) {
+    const object = SCREEN_OBJECTS[option.value];
+    const usable = option.value === 'card' || fits(object);
+    option.disabled = !usable;
+    option.textContent = usable ? object.name : `${object.name} (needs a wider window)`;
+  }
+  const wanted = [state.layout.screenObject, 'a4', 'a5', 'card'];
+  select.value = wanted.find((key) => key && !select.querySelector(`option[value="${key}"]`)?.disabled);
 }
 
 function openScreenSizeDialog() {
-  $('#screen-size-slider').value = screenPxPerMm() || DEFAULT_SCREEN_PX_PER_MM * (state.mobile.isMobile ? 1.6 : 1);
-  drawCardOutline();
+  outlineScale = screenPxPerMm() || DEFAULT_SCREEN_PX_PER_MM * (state.mobile.isMobile ? 1.6 : 1);
+  fillScreenObjects();
   $('#screen-size-dialog').classList.remove('hidden');
+  layoutScreenObject();
 }
 
 const closeScreenSizeDialog = () => $('#screen-size-dialog').classList.add('hidden');
 
 function saveScreenSize() {
-  state.layout.screen = Number($('#screen-size-slider').value) * window.devicePixelRatio;
+  state.layout.screen = outlineScale * window.devicePixelRatio;
+  state.layout.screenObject = $('#screen-size-object').value;
   saveLayoutSettings();
   closeScreenSizeDialog();
   zoomToRealSize();
@@ -3496,7 +3566,14 @@ function initMeasuring() {
     if (state.mobile.menuOpen) closeMobileMenu();
     openScreenSizeDialog();
   }));
-  $('#screen-size-slider').addEventListener('input', drawCardOutline);
+  $('#screen-size-slider').addEventListener('input', (e) => {
+    outlineScale = Number(e.target.value);
+    drawScreenOutline();
+  });
+  $('#screen-size-object').addEventListener('change', layoutScreenObject);
+  window.addEventListener('resize', () => {
+    if (!$('#screen-size-dialog').classList.contains('hidden')) layoutScreenObject();
+  });
   $('#screen-size-save').addEventListener('click', saveScreenSize);
   $('#screen-size-cancel').addEventListener('click', closeScreenSizeDialog);
 

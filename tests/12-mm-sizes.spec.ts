@@ -314,6 +314,46 @@ test.describe('Label sizes and rulers', () => {
     await expect(page.locator('#zoom-level')).toHaveText('75%');
   });
 
+  test('the screen can be matched with A4 paper, euro notes, coins or a ruler', async ({ page }) => {
+    await openWith(page, [], D30);
+    await page.locator('#label-settings [data-screen-size]').click();
+    const object = page.locator('#screen-size-object');
+    const outline = page.locator('#screen-size-outline');
+    await expect(object).toHaveValue('a4');
+    await page.locator('#screen-size-dialog .dialog').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    await page.locator('#screen-size-slider').fill('5');
+    for (const [key, width, height] of [
+      ['a4', 210, null], ['a5', 148.5, null], ['card', 85.6, 53.98], ['note5', 120, 62], ['note10', 127, 67],
+      ['note20', 133, 72], ['note50', 140, 77], ['coin2', 25.75, 25.75], ['coin1', 23.25, 23.25], ['ruler10', 100, null], ['ruler5', 50, null],
+    ] as const) {
+      await object.selectOption(key);
+      const drawn = (await outline.boundingBox())!;
+      expect(Math.abs(drawn.width - width * 5), key).toBeLessThan(0.1);
+      if (height) expect(Math.abs(drawn.height - height * 5), key).toBeLessThan(0.1);
+      const frame = (await page.locator('.screen-size-frame').boundingBox())!;
+      expect(drawn.width, key).toBeLessThanOrEqual(frame.width);
+    }
+    await object.selectOption('note20');
+    await page.click('#screen-size-save');
+    await page.reload({ waitUntil: 'networkidle' });
+    await waitForAppReady(page);
+    await page.locator('#label-settings [data-screen-size]').click();
+    await expect(object).toHaveValue('note20');
+    expect(Number(await page.locator('#screen-size-slider').inputValue())).toBeCloseTo(5, 2);
+  });
+
+  test('things too wide for the window are not offered for matching the screen', async ({ page }) => {
+    await openWith(page, [], D30);
+    await page.setViewportSize({ width: 800, height: 700 });
+    await page.locator('[data-screen-size]').first().evaluate((el: HTMLElement) => el.click());
+    await expect(page.locator('#screen-size-object')).toHaveValue('a5');
+    await expect(page.locator('#screen-size-object option[value="a4"]')).toBeDisabled();
+    await page.locator('#screen-size-slider').press('End');
+    await expect(page.locator('#screen-size-full')).toBeVisible();
+    await page.locator('#screen-size-object').selectOption('coin2');
+    await expect(page.locator('#screen-size-full')).toBeHidden();
+  });
+
   test('Print ruler prints marks across the whole label and leaves the design alone', async ({ page }) => {
     await openWith(page, [box('a', 24, 24, 60, 40)], D30, 'd-series');
     await page.click('#connect-btn');

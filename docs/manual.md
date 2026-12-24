@@ -142,7 +142,7 @@ All sizes are in millimeters. With something selected, the top of the properties
 - **QR codes and barcodes** - Only some sizes print sharply. The panel shows the size that will print and offers the nearest sharp ones.
 - **Several items** - Select them to give them the same width or height, or to set the gap between them.
 - **Lock** - Keeps an item from being dragged or nudged. Typed numbers still work.
-- **Real size** - Shows the label as big as it prints. The first time, you match an outline on screen to a bank card.
+- **Real size** - Shows the label as big as it prints. The first time, you match an outline on screen to something with a known size: an A4 sheet, a bank card, a euro note or coin, or a ruler. Bigger things give a more exact result.
 - **Print ruler** - Prints millimeter marks on one label, so you can check sizes against a real ruler.
 
 ![Position properties](screenshots/03-element-properties/09-position-properties.png)

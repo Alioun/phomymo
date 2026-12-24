@@ -302,7 +302,7 @@
     }
   </style>
   <noscript><style>body { opacity: 1; }</style></noscript>
-  <link rel="stylesheet" href="theme.css?v=4">
+  <link rel="stylesheet" href="theme.css?v=5">
 </head>
 <body class="app-body h-screen flex flex-col overflow-hidden">
 
@@ -1366,15 +1366,40 @@
 
   <!-- Screen Size Dialog: teaches the app how big a millimetre is on this screen -->
   <div id="screen-size-dialog" class="hidden fixed inset-0 bg-gray-900 bg-opacity-50 flex items-center justify-center z-50 p-4">
-    <div class="dialog bg-white w-[30rem] max-w-full" role="dialog" aria-modal="true" aria-labelledby="screen-size-title" aria-describedby="screen-size-help">
+    <div class="dialog bg-white max-w-full" role="dialog" aria-modal="true" aria-labelledby="screen-size-title" aria-describedby="screen-size-help">
       <div class="dialog-head">
         <h2 id="screen-size-title" class="dialog-title">Match your screen</h2>
       </div>
       <div class="dialog-body px-5">
-        <p id="screen-size-help" class="text-gray-600">Hold a bank card flat against the screen, over the outline. Move the slider until the outline is exactly as high as the card. You only do this once per screen.</p>
-        <div class="screen-size-frame"><div id="screen-size-card" class="screen-size-card">Bank card</div></div>
+        <label for="screen-size-object" class="prop-label block">Measure with</label>
+        <select id="screen-size-object" class="prop-input screen-size-object" autofocus>
+          <optgroup label="Paper">
+            <option value="a4">A4 sheet</option>
+            <option value="a5">A4 sheet, folded in half</option>
+          </optgroup>
+          <optgroup label="Card">
+            <option value="card">Bank or ID card</option>
+          </optgroup>
+          <optgroup label="Euro notes">
+            <option value="note5">€5 note</option>
+            <option value="note10">€10 note</option>
+            <option value="note20">€20 note</option>
+            <option value="note50">€50 note</option>
+          </optgroup>
+          <optgroup label="Euro coins">
+            <option value="coin2">€2 coin</option>
+            <option value="coin1">€1 coin</option>
+          </optgroup>
+          <optgroup label="Ruler">
+            <option value="ruler10">Ruler, 10 cm</option>
+            <option value="ruler5">Ruler, 5 cm</option>
+          </optgroup>
+        </select>
+        <p id="screen-size-help" class="text-gray-600">Move the slider until the outline is the same size as the real thing.</p>
+        <div class="screen-size-frame"><div id="screen-size-outline" class="screen-size-outline"></div></div>
         <label for="screen-size-slider" class="prop-label block">Outline size</label>
-        <input type="range" id="screen-size-slider" class="w-full" min="2.5" max="9" step="0.01" autofocus>
+        <input type="range" id="screen-size-slider" class="w-full" min="2" max="9" step="0.005">
+        <p id="screen-size-full" class="text-xs text-gray-600 hidden" role="status">If the real thing is still bigger, choose something smaller or make the window wider.</p>
       </div>
       <div class="dialog-actions">
         <button id="screen-size-cancel" class="btn btn-outline btn-lg">Cancel</button>
@@ -2436,7 +2461,7 @@
     window.pdfjsLib = pdfjsModule;
   </script>
   <script type="module" src="ui.js?v=2"></script>
-  <script type="module" src="app.js?v=160"></script>
+  <script type="module" src="app.js?v=161"></script>
   <script>
     // Show body once styles are ready
     requestAnimationFrame(() => {

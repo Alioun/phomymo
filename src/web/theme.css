@@ -601,12 +601,17 @@ html :is(.element-list-item, .layer-row, .expr-option, [id^="field-list-"] butto
 .size-note-warn { color: rgb(var(--c-amber-800)); }
 .size-note-fixes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 
+.screen-size-object { width: 100%; max-width: 320px; margin: 4px 0 10px; }
 .screen-size-frame { margin: 14px 0; overflow: hidden; }
-.screen-size-card {
-  display: grid; place-items: center; margin: 0 auto;
-  border: 1.5px solid rgb(var(--c-blue-500)); border-radius: 12px;
+.screen-size-outline {
+  box-sizing: border-box;
+  display: grid; place-items: center; margin: 0 auto; text-align: center;
+  border: 1.5px solid rgb(var(--c-blue-500));
   background: rgb(var(--c-blue-50)); color: rgb(var(--c-blue-700)); font-weight: 600;
 }
+/* Paper goes on past the top of the window */
+.screen-size-outline.is-strip { border-top: 0; mask-image: linear-gradient(transparent, #000 45%); }
+.screen-size-outline.is-ruler { border-top: 0; background: none; }
 
 /* Number with − and + (phone) */
 .mm-stepper { display: flex; height: 44px; border: 1px solid rgb(var(--c-gray-300)); border-bottom-color: rgb(var(--c-field-border)); border-radius: 8px; overflow: hidden; background: rgb(var(--c-gray-50)); }
