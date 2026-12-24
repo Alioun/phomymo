@@ -144,7 +144,7 @@ import {
   validateJSONFile,
   validatePosition,
   validateQRContent,
-} from './utils/validation.js';
+} from './utils/validation.js?v=2';
 import {
   QR_CONTENT_TYPES,
   getContentType,
