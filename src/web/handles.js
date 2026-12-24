@@ -64,6 +64,19 @@ export function getHandlePositions(element) {
 }
 
 /**
+ * Resize handles with room for them. On something thin or tiny the others
+ * would cover it, leaving nowhere to grab it for moving.
+ */
+function resizeHandlesFor({ width, height }) {
+  const room = HANDLE_SIZE * 2;
+  const { NW, N, NE, E, SE, S, SW, W } = HandleType;
+  if (width < room && height < room) return [SE];
+  if (height < room) return [NW, NE, E, SE, SW, W];
+  if (width < room) return [NW, N, NE, SE, S, SW];
+  return [NW, N, NE, E, SE, S, SW, W];
+}
+
+/**
  * Check if point is on a handle
  * Returns the handle type or null
  * @param {number} px - Point X
@@ -88,11 +101,7 @@ export function getHandleAtPoint(px, py, element, isTouch = false) {
   }
 
   // Check resize handles
-  const resizeHandles = [
-    HandleType.NW, HandleType.N, HandleType.NE,
-    HandleType.E, HandleType.SE, HandleType.S,
-    HandleType.SW, HandleType.W,
-  ];
+  const resizeHandles = resizeHandlesFor(element);
 
   for (const type of resizeHandles) {
     const pos = positions[type];
@@ -103,6 +112,21 @@ export function getHandleAtPoint(px, py, element, isTouch = false) {
   }
 
   return null;
+}
+
+/** Small padlock on the corner of a locked item, clear of its content */
+function drawPadlock(ctx, x, y) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.setLineDash([]);
+  ctx.fillStyle = '#3b82f6';
+  ctx.strokeStyle = '#3b82f6';
+  ctx.lineWidth = 1.5;
+  ctx.fillRect(-4, -1, 8, 6);
+  ctx.beginPath();
+  ctx.arc(0, -1, 2.5, Math.PI, 0);
+  ctx.stroke();
+  ctx.restore();
 }
 
 /**
@@ -126,6 +150,12 @@ export function drawHandles(ctx, element) {
   ctx.setLineDash([]);
   ctx.strokeRect(-width / 2, -height / 2, width, height);
 
+  if (element.locked) {
+    drawPadlock(ctx, width / 2, -height / 2 - 7);
+    ctx.restore();
+    return;
+  }
+
   // Draw line to rotation handle
   ctx.beginPath();
   ctx.moveTo(0, -height / 2);
@@ -139,11 +169,7 @@ export function drawHandles(ctx, element) {
   ctx.strokeStyle = '#3b82f6';
   ctx.lineWidth = 1.5;
 
-  const resizeHandles = [
-    HandleType.NW, HandleType.N, HandleType.NE,
-    HandleType.E, HandleType.SE, HandleType.S,
-    HandleType.SW, HandleType.W,
-  ];
+  const resizeHandles = resizeHandlesFor(element);
 
   for (const type of resizeHandles) {
     const pos = positions[type];
@@ -290,9 +316,9 @@ export function calculateResize(element, handleType, dx, dy, preserveAspect = fa
       break;
   }
 
-  // Enforce minimum size
-  newWidth = Math.max(newWidth, 10);
-  newHeight = Math.max(newHeight, 10);
+  // Never turn inside out (callers enforce the minimum for the element type)
+  newWidth = Math.max(newWidth, 1);
+  newHeight = Math.max(newHeight, 1);
 
   // Apply aspect ratio constraint
   // For images, use natural dimensions; otherwise use current dimensions
@@ -481,7 +507,7 @@ export function getGroupHandleAtPoint(px, py, bounds, isTouch = false) {
  * @param {CanvasRenderingContext2D} ctx
  * @param {Object} bounds - { x, y, width, height }
  */
-export function drawGroupHandles(ctx, bounds) {
+export function drawGroupHandles(ctx, bounds, locked = false) {
   const { x, y, width, height } = bounds;
   const positions = getGroupHandlePositions(bounds);
 
@@ -493,6 +519,12 @@ export function drawGroupHandles(ctx, bounds) {
   ctx.setLineDash([4, 4]);
   ctx.strokeRect(x, y, width, height);
   ctx.setLineDash([]);
+
+  if (locked) {
+    drawPadlock(ctx, x + width, y - 7);
+    ctx.restore();
+    return;
+  }
 
   // Draw line to rotation handle
   ctx.beginPath();
@@ -653,4 +685,23 @@ export function calculateGroupRotation(bounds, mouseX, mouseY, startAngle = 0) {
 
   // Return the delta from start angle
   return degrees - startAngle;
+}
+
+/**
+ * Where an element ends up at a new size when the side or corner opposite the
+ * dragged handle stays put
+ * @returns {{x: number, y: number}}
+ */
+export function resizeAround(element, handleType, width, height) {
+  const rad = ((element.rotation || 0) * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  // Direction from the centre to the handle: the centre moves half the growth that way
+  const towardsX = handleType.includes('e') ? 1 : handleType.includes('w') ? -1 : 0;
+  const towardsY = handleType.includes('s') ? 1 : handleType.includes('n') ? -1 : 0;
+  const localX = (towardsX * (width - element.width)) / 2;
+  const localY = (towardsY * (height - element.height)) / 2;
+  const cx = element.x + element.width / 2 + localX * cos - localY * sin;
+  const cy = element.y + element.height / 2 + localX * sin + localY * cos;
+  return { x: cx - width / 2, y: cy - height / 2 };
 }

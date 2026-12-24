@@ -24,8 +24,8 @@ test.describe.serial('Element Properties', () => {
     await page.locator('#prop-text-content').dispatchEvent('input');
     await page.waitForTimeout(200);
 
-    // Modify font size
-    await page.locator('#prop-font-size').fill('36');
+    // Modify letter height (mm)
+    await page.locator('#prop-font-size').fill('4.5');
     await page.locator('#prop-font-size').dispatchEvent('change');
     await page.waitForTimeout(200);
 
@@ -83,8 +83,9 @@ test.describe.serial('Element Properties', () => {
     await page.keyboard.press('Escape');
     await page.waitForTimeout(200);
 
-    await expect(page.locator('#prop-x')).toBeVisible();
-    await expect(page.locator('#prop-y')).toBeVisible();
+    for (const side of ['left', 'top', 'right', 'bottom']) {
+      await expect(page.locator(`#prop-${side}`)).toBeVisible();
+    }
     await expect(page.locator('#prop-width')).toBeVisible();
     await expect(page.locator('#prop-height')).toBeVisible();
 

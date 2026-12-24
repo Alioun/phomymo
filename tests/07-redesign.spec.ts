@@ -40,24 +40,25 @@ test.describe('Redesigned shell', () => {
     await page.waitForTimeout(300);
 
     await page.click('.align-tool[data-dir="left"]');
-    await expect(page.locator('#prop-x')).toHaveValue('0');
+    await expect(page.locator('#prop-left')).toHaveValue('1'); // the safe margin
 
     await page.click('.align-tool[data-dir="top"]');
-    await expect(page.locator('#prop-y')).toHaveValue('0');
+    await expect(page.locator('#prop-top')).toHaveValue('1');
 
     const w = Number(await page.locator('#prop-width').inputValue());
     await page.click('.align-tool[data-dir="right"]');
-    const xRight = Number(await page.locator('#prop-x').inputValue());
-    expect(xRight).toBeGreaterThan(0); // moved off the left edge
+    await expect(page.locator('#prop-right')).toHaveValue('1');
+    const xRight = await page.locator('#prop-left').inputValue();
     expect(w).toBeGreaterThan(0);
 
     await page.click('.align-tool[data-dir="hcenter"]');
-    const xCenter = Number(await page.locator('#prop-x').inputValue());
-    expect(Math.abs(xCenter - xRight / 2)).toBeLessThanOrEqual(1);
+    const left = Number(await page.locator('#prop-left').inputValue());
+    const right = Number(await page.locator('#prop-right').inputValue());
+    expect(Math.abs(left - right)).toBeLessThanOrEqual(0.2);
 
     // Undo restores the previous position
     await page.click('#undo-btn');
-    await expect(page.locator('#prop-x')).toHaveValue(String(xRight));
+    await expect(page.locator('#prop-left')).toHaveValue(xRight);
   });
 
   test('Escape closes print settings', async ({ page }) => {

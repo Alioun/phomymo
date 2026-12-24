@@ -46,11 +46,13 @@ Safari, older Firefox versions and Firefox for Android can design and export lab
 
 **Design Elements** - Text (multiple fonts including local system fonts, sizes, styles, alignment, background colors), images with scale/aspect lock, barcodes (Code128, EAN-13, UPC-A, Code39), advanced QR codes, and shapes (rectangle, ellipse, triangle, line) with solid, dithered grayscale, and stroke fills.
 
-**Advanced QR Codes** - Content forms for text, URL, Wi-Fi, contacts (vCard 3.0 or compact MeCard), email, phone, SMS, map location, and calendar events, plus a raw payload editor. Error correction L/M/Q/H, minimum version, mask, and quiet zone settings. Module styles (square, dots, rounded, bars), finder-eye styles, invert, and a center logo (image or text badge; ECC is raised to H automatically). Pixel snapping makes every module a whole number of printer dots, and a live info strip shows version, module size in dots/mm, and a scannability rating, so you can check that small codes (e.g. 12 mm on a D30) will scan.
+**Sizes in mm** - Everything is measured in millimeters. Type an item's width, height and distance to each label edge, the height of its capital letters, line thickness, or the gap between several items. Dragging snaps to 0.5 mm, to the safe margin, and to other items (hold Alt to turn that off) and shows the size as you go. Rulers run along the label, a dashed safe margin warns about items too close to the edge, and a lock keeps finished items in place. QR codes and barcodes offer the sizes that print sharply. **Real size** shows the label as big as it prints, and **Print ruler** prints a test label to check against a real ruler.
 
-**Editing** - Drag to move, corner/edge resize handles, rotation. Multi-select (Shift+click), grouping (Ctrl/Cmd+G), undo/redo, keyboard nudge, layer ordering, clipboard image paste (Ctrl/Cmd+V). Align tools line elements up to the label edges or center, or to each other when several are selected.
+**Advanced QR Codes** - Content forms for text, URL, Wi-Fi, contacts (vCard 3.0 or compact MeCard), email, phone, SMS, map location, and calendar events, plus a raw payload editor. Error correction L/M/Q/H, minimum version, mask, and quiet zone settings. Module styles (square, dots, rounded, bars), finder-eye styles, invert, and a center logo (image or text badge; ECC is raised to H automatically). Pixel snapping makes every module a whole number of printer dots, and a live info strip shows version, module size in mm, and a scannability rating, so you can check that small codes (e.g. 12 mm on a D30) will scan.
 
-**Label Sizes** - Preset sizes for each printer type, round labels, custom dimensions. Auto-switches based on connected printer. Multi-label rolls with clone or individual zone modes.
+**Editing** - Drag to move, corner/edge resize handles, rotation. Multi-select (Shift+click), grouping (Ctrl/Cmd+G), undo/redo, keyboard nudge, layer ordering, clipboard image paste (Ctrl/Cmd+V). Align tools line elements up to the safe margin or the label's center, or to each other when several are selected.
+
+**Label Sizes** - Preset sizes for each printer type, round labels, and custom dimensions with decimals, which are kept in the menu until you delete them. Auto-switches based on connected printer. Multi-label rolls with clone or individual zone modes.
 
 **Templates & Batch Printing** - Variable fields with `{{FieldName}}` syntax, CSV import, preview grid, and batch printing with progress tracking.
 
@@ -111,8 +113,10 @@ Built-in definitions are loaded from `printers.json` at startup.
 | `Ctrl/Cmd + Shift + G` | Ungroup |
 | `Ctrl/Cmd + V` | Paste image from clipboard |
 | `Delete / Backspace` | Delete selected |
-| `Arrow keys` | Nudge by 1px |
-| `Shift + Arrow keys` | Nudge by 10px |
+| `Arrow keys` | Move by 0.5 mm |
+| `Shift + Arrow keys` | Move by 1 mm |
+| `Alt + Arrow keys` | Move by one printer dot |
+| `Alt` while dragging | Turn snapping off |
 | `Shift + Click` | Add to selection |
 | R | Rotate the label (horizontal or vertical) |
 

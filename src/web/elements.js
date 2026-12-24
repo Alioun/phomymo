@@ -3,7 +3,7 @@
  * Handles creation, manipulation, and hit testing of label elements
  */
 
-import { parsePayload, QR_DEFAULT_OPTIONS } from './qr.js?v=2';
+import { parsePayload, QR_DEFAULT_OPTIONS } from './qr.js?v=3';
 
 /**
  * Generate unique ID
@@ -156,6 +156,7 @@ export function duplicateElement(elements, id) {
     id: generateId(),
     x: original.x + 20,
     y: original.y + 20,
+    locked: false,
   };
 
   return [...elements, copy];
@@ -271,12 +272,11 @@ export function pointInElement(px, py, element) {
   const localX = dx * cos - dy * sin;
   const localY = dx * sin + dy * cos;
 
-  // Check if point is within element bounds (centered at origin)
+  // Within its bounds (centered at origin); thin lines get a wider area to grab
+  const smallest = 12;
   return (
-    localX >= -width / 2 &&
-    localX <= width / 2 &&
-    localY >= -height / 2 &&
-    localY <= height / 2
+    Math.abs(localX) <= Math.max(width, smallest) / 2 &&
+    Math.abs(localY) <= Math.max(height, smallest) / 2
   );
 }
 
@@ -297,11 +297,11 @@ export function getElementAtPoint(px, py, elements) {
  * Minimum sizes for each element type
  */
 export const MIN_SIZES = {
-  text: { width: 50, height: 20 },
-  image: { width: 30, height: 30 },
-  barcode: { width: 80, height: 40 },
-  qr: { width: 50, height: 50 },
-  shape: { width: 10, height: 10 },
+  text: { width: 16, height: 8 },
+  image: { width: 8, height: 8 },
+  barcode: { width: 40, height: 16 },
+  qr: { width: 21, height: 21 },
+  shape: { width: 1, height: 1 },
 };
 
 /**

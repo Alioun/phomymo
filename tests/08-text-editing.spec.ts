@@ -50,9 +50,9 @@ test.describe('Text editing in the inspector', () => {
     const size = page.locator('#prop-font-size');
     await size.click();
     await page.keyboard.press('ControlOrMeta+a');
-    await page.keyboard.type('3');
+    await page.keyboard.type('3.');
     await page.waitForTimeout(150);
     await page.keyboard.type('6');
-    await expect(size).toHaveValue('36');
+    await expect(size).toHaveValue('3.6');
   });
 });

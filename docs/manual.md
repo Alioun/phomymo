@@ -126,7 +126,7 @@ Pick a content type (Text, URL, Wi-Fi, Contact, Email, Phone, SMS, Place, Event)
 
 ### Shape Properties
 
-Choose the shape type, fill style (solid, dithered grayscale, or none), stroke color, stroke width, and corner radius (rectangles only).
+Choose the shape type, fill style (solid, dithered grayscale, or none), stroke color, line thickness, and rounded corners (rectangles only).
 
 ![Shape properties](screenshots/03-element-properties/07-shape-properties-panel.png)
 
@@ -134,7 +134,16 @@ Choose the shape type, fill style (solid, dithered grayscale, or none), stroke c
 
 ### Position and Size
 
-All elements share position (X, Y), size (Width, Height), and rotation controls at the top of the properties panel. You can type exact values or drag elements on the canvas.
+All sizes are in millimeters. With something selected, the top of the properties panel shows its **Width** and **Height**, and its distance to the **Left**, **Right**, **Top** and **Bottom** edge of the label. Type a number (decimals are fine, like 7.5) and press Enter. A new width or height keeps the top left corner in place; a new distance moves the item without resizing it. Printers have 8 dots per millimeter, so sizes print to the nearest dot.
+
+- **Snapping** - Dragging snaps to every 0.5 mm, to the safe margin, and to other items. Hold Alt to place things freely.
+- **Safe margin** - The dashed line is 1 mm from the edge. You can change it, or set it to 0, when nothing is selected. Items that cross it show a warning but still print.
+- **Text size** - This is the height of a capital letter.
+- **QR codes and barcodes** - Only some sizes print sharply. The panel shows the size that will print and offers the nearest sharp ones.
+- **Several items** - Select them to give them the same width or height, or to set the gap between them.
+- **Lock** - Keeps an item from being dragged or nudged. Typed numbers still work.
+- **Real size** - Shows the label as big as it prints. The first time, you match an outline on screen to a bank card.
+- **Print ruler** - Prints millimeter marks on one label, so you can check sizes against a real ruler.
 
 ![Position properties](screenshots/03-element-properties/09-position-properties.png)
 

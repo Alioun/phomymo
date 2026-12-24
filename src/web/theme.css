@@ -465,7 +465,7 @@ html :is(.element-list-item, .layer-row, .expr-option, [id^="field-list-"] butto
   padding: 10px 0;
   background: rgb(var(--c-white));
   border-right: 1px solid rgb(var(--c-gray-200));
-  z-index: 30;
+  z-index: 40; /* its tooltips reach over the rulers */
 }
 @media (min-width: 768px) and (not ((pointer: coarse) and (max-height: 500px))) {
   .insert-rail.desktop-only { display: flex; }
@@ -510,6 +510,33 @@ html :is(.element-list-item, .layer-row, .expr-option, [id^="field-list-"] butto
 .stage-badge.hidden { display: none; }
 @keyframes badge-in { from { opacity: 0; transform: translate(-50%, -4px); } to { opacity: 1; transform: translate(-50%, 0); } }
 
+/* Millimetre rulers; the scrolling area moves over to make room */
+.ruler {
+  position: absolute; z-index: 30; display: none; pointer-events: none;
+  background: rgb(var(--c-white)); color: rgb(var(--c-gray-600));
+  --ruler-label: rgb(var(--c-gray-100)); --ruler-selection: rgb(var(--c-blue-500) / .28);
+}
+.has-rulers .ruler { display: block; }
+.ruler-x { top: 0; left: 20px; width: calc(100% - 20px); height: 20px; box-shadow: 0 1px 0 rgb(var(--c-gray-200)); }
+.ruler-y { top: 20px; left: 0; width: 20px; height: calc(100% - 20px); box-shadow: 1px 0 0 rgb(var(--c-gray-200)); }
+.has-rulers .ruler-corner {
+  display: grid; place-items: center; top: 0; left: 0; width: 20px; height: 20px;
+  font-size: 9px; line-height: 1; box-shadow: 1px 1px 0 rgb(var(--c-gray-200));
+}
+.has-rulers .stage-scroll { margin: 20px 0 0 20px; }
+.has-rulers .stage-badge { top: 30px; }
+
+.size-readout {
+  position: absolute; z-index: 36; pointer-events: none;
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 6px 9px; border-radius: 8px;
+  background: var(--toast-bg); color: var(--toast-fg);
+  font-size: 11.5px; line-height: 1.3; white-space: nowrap; font-variant-numeric: tabular-nums;
+  box-shadow: var(--shadow-md);
+}
+.size-readout.hidden { display: none; }
+.size-readout strong { font-size: 12.5px; font-weight: 650; }
+
 .zoom-pill {
   right: 16px; bottom: 16px;
   display: flex; align-items: center; gap: 2px;
@@ -526,6 +553,8 @@ html :is(.element-list-item, .layer-row, .expr-option, [id^="field-list-"] butto
 .zoom-text-btn:disabled { opacity: .35; cursor: default; }
 #rotate-label { position: relative; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 #rotate-label svg { width: 15px; height: 15px; }
+#rulers-btn[aria-pressed="true"] { background: rgb(var(--c-blue-50)); color: rgb(var(--c-blue-700)); }
+.zoom-text-btn { white-space: nowrap; }
 /* The pill sits at the bottom of the stage, so its tips open upwards */
 @media (min-width: 768px) { .zoom-pill [data-tip]::after { top: auto; bottom: calc(100% + 7px); } }
 @media (max-width: 379px) { #rotate-label > span { display: none; } }
@@ -559,6 +588,33 @@ html :is(.element-list-item, .layer-row, .expr-option, [id^="field-list-"] butto
 /* Empty-state tips: a plain list, not cards */
 .inspector-tips { margin-top: 18px; display: grid; gap: 6px; text-align: left; font-size: 12px; line-height: 1.45; color: rgb(var(--c-gray-500)); }
 .inspector-tips li { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding: 0; background: none; color: rgb(var(--c-gray-500)); }
+
+/* Size in mm (selection) and label settings (nothing selected) */
+.inspector-size { padding: 14px 16px; border-bottom: 1px solid rgb(var(--c-gray-200)); }
+.inspector-size.hidden { display: none; }
+.inspector-size-last { border-top: 1px solid rgb(var(--c-gray-200)); border-bottom: 0; }
+.inspector [data-mm] { font-variant-numeric: tabular-nums; }
+.lock-btn { margin-right: -8px; }
+.lock-btn svg { width: 14px; height: 14px; }
+[data-lock-toggle][aria-pressed="true"] { background: rgb(var(--c-blue-50)); color: rgb(var(--c-blue-700)); }
+.size-note { margin-top: 10px; font-size: 12px; line-height: 1.45; color: rgb(var(--c-gray-600)); text-wrap: pretty; }
+.size-note-warn { color: rgb(var(--c-amber-800)); }
+.size-note-fixes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+
+.screen-size-frame { margin: 14px 0; overflow: hidden; }
+.screen-size-card {
+  display: grid; place-items: center; margin: 0 auto;
+  border: 1.5px solid rgb(var(--c-blue-500)); border-radius: 12px;
+  background: rgb(var(--c-blue-50)); color: rgb(var(--c-blue-700)); font-weight: 600;
+}
+
+/* Number with − and + (phone) */
+.mm-stepper { display: flex; height: 44px; border: 1px solid rgb(var(--c-gray-300)); border-bottom-color: rgb(var(--c-field-border)); border-radius: 8px; overflow: hidden; background: rgb(var(--c-gray-50)); }
+.mm-stepper button { width: 44px; flex-shrink: 0; font-size: 20px; line-height: 1; color: rgb(var(--c-gray-700)); }
+.mm-stepper button:active { background: rgb(var(--c-gray-200)); }
+.mm-stepper input { flex: 1; min-width: 0; width: 0; border: 0; background: transparent; text-align: center; font-size: 16px; color: rgb(var(--c-gray-900)); font-variant-numeric: tabular-nums; }
+.mm-stepper:focus-within { border-color: rgb(var(--c-blue-500)); box-shadow: 0 0 0 3px var(--ring); }
+html .mm-stepper :is(input, button):focus-visible { outline: none; }
 
 /* Field labels: quieter, sentence-case */
 .inspector label.uppercase {
@@ -709,7 +765,7 @@ details#qr-advanced[open] > summary { margin-bottom: 6px; }
 /* Above dialogs (z 70) and clear of the zoom pill / status bar. */
 #toast-container {
   z-index: 80;
-  bottom: 56px;
+  bottom: 88px;
   width: max-content;
   max-width: calc(100vw - 32px);
 }
@@ -819,6 +875,7 @@ html.dark .mobile-tool-btn.danger { color: rgb(var(--c-red-400)) !important; }
 /* ---------- Mobile (narrow, or a phone held sideways) -------------------- */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 500px) {
   .zoom-pill { right: 12px; }
+  .view-extra { display: none !important; }
   #zoom-controls .icon-btn { width: 40px; height: 40px; }
   #zoom-controls .zoom-text-btn { height: 40px; padding: 0 12px; }
 

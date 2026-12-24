@@ -4,7 +4,7 @@
  * v116
  */
 
-import { CanvasRenderer } from './canvas.js?v=119';
+import { CanvasRenderer } from './canvas.js?v=120';
 import { sizeOnRoll, labelSizeKey, canTurn, turnSize, liesDownByDefault, turnLayout } from './orientation.js?v=1';
 import { BLETransport, detectBluetoothBridge, hasNativeBluetooth } from './ble.js?v=109';
 import { SerialTransport } from './serial.js?v=2';
@@ -22,14 +22,14 @@ import {
   bringToFront,
   sendToBack,
   getElementAtPoint,
-  constrainSize,
+  getElementBounds,
+  MIN_SIZES,
   groupElements,
   ungroupElements,
   getGroupMembers,
   getElementGroupId,
   getMultiElementBounds,
   moveElements,
-  scaleElements,
   rotateElements,
   // Multi-label zone functions
   getElementsInZone,
@@ -38,19 +38,36 @@ import {
   collapseToSingleZone,
   hasElementsInHigherZones,
   removeElementsInHigherZones,
-} from './elements.js?v=103';
+} from './elements.js?v=104';
 import {
   HandleType,
   getHandleAtPoint,
   getCursorForHandle,
   calculateResize,
+  resizeAround,
   calculateRotation,
   snapRotation,
   getGroupHandleAtPoint,
-  drawGroupHandles,
   calculateGroupResize,
   calculateGroupRotation,
-} from './handles.js?v=100';
+} from './handles.js?v=101';
+import {
+  DOTS_PER_MM,
+  GRID_DOTS,
+  toDots,
+  parseMm,
+  formatMm,
+  snapMove,
+  snapEdge,
+  edgeProblems,
+  safeArea,
+  sharpSizes,
+  nearestSharpSize,
+  currentGap,
+  spaceOut,
+  rulerMarks,
+} from './measure.js?v=1';
+import { drawRulers } from './rulers.js?v=1';
 import {
   saveDesign,
   loadDesign,
@@ -71,12 +88,10 @@ import {
   ZOOM,
   TEXT,
   IMAGE,
-  ELEMENT,
   LABEL,
   MULTI_LABEL,
   PRINT,
   HISTORY,
-  GUIDES,
   TOUCH,
   STORAGE_KEYS,
   M_SERIES_LABEL_SIZES,
@@ -92,9 +107,7 @@ import {
   bindToggleButton,
   bindButtonGroup,
   bindSelect,
-  bindNumericInput,
   bindSlider,
-  bindPositionInputs,
   bindAlignButtons,
   createBindingContext,
 } from './utils/bindings.js?v=100';
@@ -113,7 +126,6 @@ import {
   getErrorMessage,
 } from './utils/errors.js?v=100';
 import {
-  validateFontSize,
   validateImageScale,
   validateWidth,
   validateHeight,
@@ -140,10 +152,11 @@ import {
   buildPayload,
   parsePayload,
   normalizeQROptions,
+  qrOptionsKey,
   analyzeQR,
   hasTemplateTokens,
   SCANNABILITY_HELP,
-} from './qr.js?v=2';
+} from './qr.js?v=3';
 
 // DOM helpers
 const $ = (sel) => document.querySelector(sel);
@@ -231,8 +244,11 @@ const state = {
   dragStartElements: null,  // Array of elements being dragged
   dragStartBounds: null,    // Group bounds at drag start
   dragStartAngle: 0,        // For group rotation
+  dragMoved: false,         // Pointer has moved far enough to count as a drag
   // Zoom state
   zoom: 1,
+  // Measuring preferences. screen: physical pixels per mm, once calibrated
+  layout: { margin: 1, rulers: true, snap: true, screen: null },
   // Dither preview mode (shows how images will look when printed)
   ditherPreview: false,
   // Print settings
@@ -299,7 +315,7 @@ const state = {
   },
 };
 
-// Note: GUIDES.SNAP_THRESHOLD, HISTORY.MAX_SIZE, and STORAGE_KEYS are imported from constants.js
+// Note: HISTORY.MAX_SIZE and STORAGE_KEYS are imported from constants.js
 
 /**
  * Get saved device-to-model mappings from localStorage
@@ -509,6 +525,7 @@ function restoreSnapshot(snapshot) {
  * Save current state to history (call before modifications)
  */
 function saveHistory() {
+  lastStep = null;
   // Deep clone current elements
   const snapshot = snapshotElements();
 
@@ -528,6 +545,17 @@ function saveHistory() {
   }
 
   updateUndoRedoButtons();
+}
+
+let lastStep = null; // { key, time } of the latest small step
+const STEP_PAUSE_MS = 1000;
+
+/** Save history once for a quick run of small steps, so one undo takes them all back */
+function saveStepHistory(key) {
+  const now = Date.now();
+  const sameRun = lastStep?.key === key && now - lastStep.time < STEP_PAUSE_MS;
+  if (!sameRun) saveHistory();
+  lastStep = { key, time: now };
 }
 
 // Track input values for change detection on blur
@@ -588,6 +616,7 @@ function attachHistoryTracking(el) {
  */
 function undo() {
   if (state.historyIndex < 0) return;
+  lastStep = null;
 
   // Save current state if we're at the end (so we can redo back to it)
   if (state.historyIndex === state.history.length - 1) {
@@ -597,6 +626,7 @@ function undo() {
 
   // Restore previous state
   restoreSnapshot(state.history[state.historyIndex]);
+  refreshLetterHeights();
   state.historyIndex--;
 
   // Clear selection if selected elements no longer exist
@@ -623,6 +653,7 @@ function redo() {
   const nextState = state.history[state.historyIndex + 1];
   if (!nextState) return; // Safety check
   restoreSnapshot(nextState);
+  refreshLetterHeights();
 
   // Clear selection if selected elements no longer exist
   state.selectedIds = state.selectedIds.filter(id =>
@@ -1067,6 +1098,8 @@ function updateLabelSizeDropdown(deviceName = '', model = 'auto') {
   multiLabelOption.textContent = 'Several labels across…';
   select.appendChild(multiLabelOption);
 
+  refreshSavedSizes();
+
   // Try to restore current size or pick a sensible default
   const currentKey = labelSizeKey(currentSize);
   // Printers disagree on which side is the width: 12 × 40 on one is 40 × 12 on another
@@ -1108,7 +1141,14 @@ function updateLabelSizeDropdown(deviceName = '', model = 'auto') {
 
   // Also update mobile dropdown
   updateMobileLabelSizeDropdown(deviceName, model);
+  refreshSavedSizes();
+  mobileSelectFollowsDesktop();
 }
+
+const mobileSelectFollowsDesktop = () => {
+  const mobileSelect = $('#mobile-label-size');
+  if (mobileSelect) mobileSelect.value = $('#label-size').value;
+};
 
 /**
  * Update mobile label size dropdown to match desktop
@@ -1360,7 +1400,7 @@ function readOrientations() {
 function presetLabelSize(key) {
   const current = state.labelSize;
   if (key === labelSizeKey(current)) return current;
-  const size = { ...LABEL_SIZES[key] };
+  const { saved, ...size } = LABEL_SIZES[key];
   if (!canTurn(size)) return size;
   const turned = liesDownByDefault(size) && state.elements.length > 0 && canTurn(current)
     ? current.width > current.height
@@ -1376,17 +1416,15 @@ function applyLabelSize() {
   updatePrintSize();
 }
 
-/** Show the current size in the custom W/H boxes, with the limits for this orientation */
+/** Show the current size in the custom W/H boxes */
 function syncCustomSizeInputs() {
-  const { width, height, turned } = state.labelSize;
+  const { width, height } = state.labelSize;
   for (const prefix of ['#custom', '#mobile-custom']) {
     const w = $(`${prefix}-width`);
     const h = $(`${prefix}-height`);
     if (!w || !h) continue;
     w.value = width;
     h.value = height;
-    w.max = turned ? LABEL.MAX_HEIGHT : LABEL.MAX_WIDTH;
-    h.max = turned ? LABEL.MAX_WIDTH : LABEL.MAX_HEIGHT;
   }
 }
 
@@ -1397,6 +1435,7 @@ function syncLabelSizeMenu() {
   $('#label-size').value = isPreset ? key : 'custom';
   $('#custom-size').classList.toggle('hidden', isPreset);
   if (!isPreset) syncCustomSizeInputs();
+  syncDeleteSizeButtons();
 }
 
 /** Switch to the same label shown the other way round */
@@ -1421,7 +1460,7 @@ function rotateLabel() {
   const undoesLast = lastRotation
     && lastRotation.size === state.labelSize
     && lastRotation.after === JSON.stringify(before);
-  const to = { width: size.width * 8, height: size.height * 8 };
+  const to = { width: toDots(size.width), height: toDots(size.height) };
   state.elements = undoesLast ? lastRotation.before : turnLayout(state.elements, to);
   lastRotation = { size, before, after: JSON.stringify(state.elements) };
 
@@ -1677,7 +1716,11 @@ function render() {
   const elementsToRender = state.ditherPreview
     ? evaluateExpressions(state.elements)
     : state.elements;
+  state.renderer.margin = marginDots();
+  state.renderer.marginCrossed = state.renderer.margin > 0
+    && state.elements.some((el) => labelProblems(el).crossing.length + labelProblems(el).outside.length > 0);
   state.renderer.renderAll(elementsToRender, state.selectedIds, state.alignmentGuides);
+  scheduleRulers();
   // Every content change ends in a render: autosave rides on it (debounced)
   scheduleAutosave();
 }
@@ -2633,6 +2676,7 @@ function deselect() {
  * Update element and re-render
  */
 function modifyElement(id, changes) {
+  changes = keepLetterHeight(state.elements.find((el) => el.id === id), changes);
   state.elements = updateElement(state.elements, id, changes);
 
   // Only clear cache if content or size changed (not just position/rotation)
@@ -2670,6 +2714,18 @@ function startInlineEdit(elementId) {
   state.editingTextId = elementId;
   state.editingOriginalText = element.text;
 
+  positionInlineEditor(element);
+
+  // Set content and show
+  const editor = $('#inline-text-editor');
+  editor.value = element.text || '';
+  editor.classList.remove('hidden');
+  editor.focus();
+  editor.select();
+}
+
+/** Lay the inline editor exactly over its text element */
+function positionInlineEditor(element) {
   const editor = $('#inline-text-editor');
   const canvas = $('#preview-canvas');
   const canvasRect = canvas.getBoundingClientRect();
@@ -2699,12 +2755,6 @@ function startInlineEdit(elementId) {
     color: element.color === 'white' ? '#fff' : '#000',
     lineHeight: '1.2',
   });
-
-  // Set content and show
-  editor.value = element.text || '';
-  editor.classList.remove('hidden');
-  editor.focus();
-  editor.select();
 }
 
 /**
@@ -2729,6 +2779,8 @@ function stopInlineEdit(save = true) {
   editor.classList.add('hidden');
   state.editingTextId = null;
   state.editingOriginalText = null;
+  state.growingTextId = null;
+  syncSizeNotes();
 }
 
 /**
@@ -2785,6 +2837,761 @@ function updateInspectorHeader(element, selectedCount) {
   } else {
     title.textContent = 'Properties';
     subtitle.textContent = '';
+  }
+}
+
+// =============================================================================
+// SIZES AND DISTANCES IN MM
+// =============================================================================
+
+const LAYOUT_KEY = 'phomymo_layout';
+
+function saveLayoutSettings() {
+  safeStorageSet(LAYOUT_KEY, safeJsonStringify(state.layout));
+}
+
+/** Read the saved margin, ruler and snapping preferences */
+function loadLayoutSettings() {
+  const saved = safeJsonParse(safeStorageGet(LAYOUT_KEY), null) || {};
+  const { margin, rulers, snap, screen } = saved;
+  if (Number.isFinite(margin)) state.layout.margin = Math.max(0, Math.min(MAX_MARGIN_MM, margin));
+  if (typeof rulers === 'boolean') state.layout.rulers = rulers;
+  if (typeof snap === 'boolean') state.layout.snap = snap;
+  if (Number.isFinite(screen) && screen > 0) state.layout.screen = screen;
+}
+
+const MAX_MARGIN_MM = 20;
+const MAX_SIZE_MM = 400;
+
+const labelArea = () => state.renderer.getSingleLabelDimensions();
+const marginDots = () => toDots(state.layout.margin);
+const isRoundLabel = () => !!state.labelSize.round && !state.multiLabel.enabled;
+
+/** Turned by exactly 90° or 270°, so its width is seen as its height */
+const isQuarterTurned = (el) => Math.abs((el.rotation || 0) % 180) === 90;
+
+/** Width and height as they appear on the label */
+const seenSize = (el) => (isQuarterTurned(el)
+  ? { width: el.height, height: el.width }
+  : { width: el.width, height: el.height });
+
+let codeGeometryCache = new Map();
+
+/**
+ * Smallest sizes of a QR code or barcode, in dots at one dot per square or bar.
+ * `unit` is the whole code, `ink` the part without the white border.
+ * @returns {?{unit: number, ink: number, sharp: boolean}} null if it can't be encoded
+ */
+function codeGeometry(el) {
+  const isQR = el.type === 'qr';
+  const row = state.templateData[0];
+  const key = [el.type, isQR ? el.qrData : el.barcodeData, isQR ? qrOptionsKey(normalizeQROptions(el.qrOptions)) : el.barcodeFormat,
+    row ? JSON.stringify(row) : ''].join('|');
+  if (codeGeometryCache.has(key)) return codeGeometryCache.get(key);
+
+  let geometry = null;
+  if (isQR) {
+    const info = getQRInfo(el);
+    if (info.ok) {
+      geometry = { unit: info.layout.totalModules, ink: info.size, sharp: normalizeQROptions(el.qrOptions).snap };
+    }
+  } else {
+    const filled = row ? substituteFields([el], row)[0] : el;
+    const modules = state.renderer.barcodeModules(evaluateExpressions([filled])[0].barcodeData, el.barcodeFormat);
+    if (modules) geometry = { unit: modules, ink: modules, sharp: true };
+  }
+  if (codeGeometryCache.size > 50) codeGeometryCache = new Map();
+  codeGeometryCache.set(key, geometry);
+  return geometry;
+}
+
+const isCode = (el) => el.type === 'qr' || el.type === 'barcode';
+const codeSize = (el) => Math.round(el.type === 'qr' ? Math.min(el.width, el.height) : el.width);
+
+/** Bounds of what actually prints: a code's white border doesn't count */
+function inkBounds(el) {
+  const code = isCode(el) && codeGeometry(el);
+  if (!code) return getElementBounds(el);
+  const perModule = codeSize(el) / code.unit;
+  const ink = (code.sharp ? Math.floor(perModule) : perModule) * code.ink;
+  if (!ink) return getElementBounds(el);
+  const width = ink;
+  const height = el.type === 'qr' ? ink : el.height;
+  return getElementBounds({
+    ...el, width, height, x: el.x + (el.width - width) / 2, y: el.y + (el.height - height) / 2,
+  });
+}
+
+const labelProblems = (el) => edgeProblems(inkBounds(el), labelArea(), marginDots(), isRoundLabel());
+
+// ---------------------------------------------------------------------------
+// Changing elements
+// ---------------------------------------------------------------------------
+
+/**
+ * Change elements in place. The phone settings sheet keeps a reference to the
+ * element it was opened for, so replacing the object would leave it stale.
+ * @param {Map<string, object>} changesById
+ */
+function applyChanges(changesById) {
+  for (const el of state.elements) {
+    const changes = changesById.get(el.id);
+    if (!changes) continue;
+    Object.assign(el, changes);
+    if (Object.keys(changes).some((key) => key !== 'x' && key !== 'y' && key !== 'rotation')) {
+      state.renderer.clearCache(el.id);
+    }
+  }
+  autoCloneIfEnabled();
+  render();
+  updatePropertiesPanel();
+}
+
+/**
+ * What to set so an element gets a new size. Shapes resized here print at
+ * exactly that size (outline inside), and a line's height is its thickness.
+ */
+function sizeChanges(el, width, height) {
+  if (el.type !== 'shape') return { width, height };
+  if (el.shapeType !== 'line') return { width, height, exactSize: true };
+  const thickness = height === el.height && !el.exactSize ? (el.strokeWidth || 2) : height;
+  return { width, height: thickness, strokeWidth: thickness, exactSize: true };
+}
+
+const imageRatio = (el) => (el.naturalWidth && el.naturalHeight ? el.naturalWidth / el.naturalHeight : el.width / el.height);
+const keepsRatio = (el) => el.type === 'image' && el.lockAspectRatio !== false;
+
+/** Give an element a typed width or height; its top left corner stays put */
+function typedSizeChanges(el, key, dots) {
+  const smallest = el.type === 'shape' ? 1 : DOTS_PER_MM;
+  const size = Math.max(smallest, Math.min(toDots(MAX_SIZE_MM), dots));
+  const own = isQuarterTurned(el) ? (key === 'width' ? 'height' : 'width') : key;
+  let { width, height } = el;
+  if (own === 'width') width = size; else height = size;
+  if (el.type === 'qr') {
+    width = height = size;
+  } else if (keepsRatio(el)) {
+    if (own === 'width') height = Math.max(1, Math.round(size / imageRatio(el)));
+    else width = Math.max(1, Math.round(size * imageRatio(el)));
+  }
+  const changes = sizeChanges(el, width, height);
+  const before = getElementBounds(el);
+  const after = getElementBounds({ ...el, ...changes });
+  return { ...changes, x: el.x + before.x - after.x, y: el.y + before.y - after.y };
+}
+
+const letterRatio = (el) => state.renderer.capitalRatio(el);
+const codeTextRatio = (el) => state.renderer.capitalRatio({ fontFamily: 'monospace', fontWeight: el.textBold ? 'bold' : 'normal' });
+const letterDots = (el) => (el.fontSize || 24) * letterRatio(el);
+
+/** Font size for a letter height, remembered so it can be corrected once the font has loaded */
+function letterChanges(el, mm) {
+  const fontSize = (mm * DOTS_PER_MM) / letterRatio(el);
+  return { fontSize, letter: { mm, fontSize } };
+}
+
+/** Another font, or bold/italic, keeps the letters the same height */
+function keepLetterHeight(el, changes) {
+  if (el?.type !== 'text' || 'fontSize' in changes) return changes;
+  if (!['fontFamily', 'fontWeight', 'fontStyle'].some((key) => key in changes)) return changes;
+  const mm = el.letter?.fontSize === el.fontSize ? el.letter.mm : letterDots(el) / DOTS_PER_MM;
+  return { ...changes, ...letterChanges({ ...el, ...changes }, mm) };
+}
+
+/** Fonts load late, and letter heights measured before that used a stand-in */
+function refreshLetterHeights() {
+  let changed = false;
+  for (const el of state.elements) {
+    if (el.type !== 'text' || !el.letter || el.letter.fontSize !== el.fontSize) continue;
+    const next = letterChanges(el, el.letter.mm);
+    if (Math.abs(next.fontSize - el.fontSize) < 0.01) continue;
+    Object.assign(el, next);
+    changed = true;
+  }
+  return changed;
+}
+
+/** Selected items, with each group counted as one (unless only one group is selected) */
+function selectedUnits() {
+  const selected = getSelectedElements();
+  const units = new Map();
+  for (const el of selected) {
+    const key = el.groupId || el.id;
+    units.set(key, [...(units.get(key) || []), el]);
+  }
+  return units.size > 1 ? [...units.values()] : selected.map((el) => [el]);
+}
+
+const GAP_AXIS = { gapX: 'x', gapY: 'y' };
+
+/** Exact value of a measurement in dots; null when the selected items differ */
+function measuredDots(key) {
+  const selected = getSelectedElements();
+  if (key === 'margin') return marginDots();
+  if (!selected.length) return null;
+  const [el] = selected;
+  if (key === 'width' || key === 'height') {
+    const sizes = selected.map((item) => seenSize(item)[key]);
+    return sizes.every((size) => Math.abs(size - sizes[0]) < 0.5) ? sizes[0] : null;
+  }
+  if (GAP_AXIS[key]) {
+    const gap = currentGap(selectedUnits().map(getMultiElementBounds), GAP_AXIS[key]);
+    return gap !== null && gap > -0.5 ? gap : null;
+  }
+  if (selected.length === 1) {
+    if (key === 'letter') return letterDots(el);
+    if (key === 'stroke') return el.strokeWidth || 2;
+    if (key === 'radius') return el.cornerRadius || 0;
+    if (key === 'codeText') return (el.textFontSize || 12) * codeTextRatio(el);
+  }
+  const bounds = getMultiElementBounds(selected);
+  const area = labelArea();
+  return {
+    left: bounds.x,
+    top: bounds.y,
+    right: area.width - bounds.x - bounds.width,
+    bottom: area.height - bounds.y - bounds.height,
+  }[key] ?? null;
+}
+
+/** What a field shows: the number that was typed, as long as it still holds */
+function shownMeasure(key) {
+  if (key === 'margin') return formatMm(state.layout.margin, 3);
+  const dots = measuredDots(key);
+  if (dots === null) return '';
+  const typed = getSelectedElements().map((el) => el.typed?.[key]);
+  if (typed.every((mm) => mm != null && mm === typed[0]) && toDots(typed[0]) === Math.round(dots)) return formatMm(typed[0], 3);
+  return formatMm(dots / DOTS_PER_MM, key === 'stroke' || key === 'radius' ? 2 : 1);
+}
+
+/** Changes that make a measurement of the selection `mm` */
+function measureChanges(key, mm, selected) {
+  const dots = toDots(mm);
+  const changes = new Map();
+  const move = (els, dx, dy) => els.forEach((el) => changes.set(el.id, { x: el.x + dx, y: el.y + dy }));
+  const bounds = getMultiElementBounds(selected);
+  const area = labelArea();
+  const [el] = selected;
+
+  switch (key) {
+    case 'width':
+    case 'height':
+      selected.forEach((item) => changes.set(item.id, typedSizeChanges(item, key, dots)));
+      break;
+    case 'left': move(selected, dots - bounds.x, 0); break;
+    case 'top': move(selected, 0, dots - bounds.y); break;
+    case 'right': move(selected, area.width - dots - bounds.width - bounds.x, 0); break;
+    case 'bottom': move(selected, 0, area.height - dots - bounds.height - bounds.y); break;
+    case 'gapX':
+    case 'gapY': {
+      const units = selectedUnits();
+      const moves = spaceOut(units.map(getMultiElementBounds), dots, GAP_AXIS[key]);
+      units.forEach((els, i) => (key === 'gapX' ? move(els, moves[i], 0) : move(els, 0, moves[i])));
+      break;
+    }
+    case 'letter':
+      changes.set(el.id, letterChanges(el, Math.max(0.5, Math.min(100, mm))));
+      break;
+    case 'stroke': {
+      const strokeWidth = Math.max(1, Math.min(toDots(20), dots));
+      changes.set(el.id, el.shapeType === 'line'
+        ? { strokeWidth, height: strokeWidth, y: Math.round(el.y + (el.height - strokeWidth) / 2), exactSize: true }
+        : { strokeWidth, exactSize: true });
+      break;
+    }
+    case 'radius':
+      changes.set(el.id, { cornerRadius: Math.max(0, Math.min(toDots(100), dots)) });
+      break;
+    case 'codeText':
+      changes.set(el.id, { textFontSize: (Math.max(0.5, Math.min(50, mm)) * DOTS_PER_MM) / codeTextRatio(el) });
+      break;
+  }
+  return changes;
+}
+
+/**
+ * Set a measurement of the selection (or the label margin)
+ * @param {boolean} [options.step] - one of several quick steps: they undo together
+ * @param {boolean} [options.remember] - show this exact number while it still holds
+ */
+function setMeasure(key, mm, { step = false, remember = true } = {}) {
+  if (key === 'margin') {
+    state.layout.margin = Math.max(0, Math.min(MAX_MARGIN_MM, mm));
+    saveLayoutSettings();
+    render();
+    syncSizePanel();
+    return;
+  }
+  const selected = getSelectedElements();
+  if (!selected.length) return;
+  const changes = measureChanges(key, mm, selected);
+  const oneAnswer = selected.length === 1 || key === 'width' || key === 'height';
+  for (const el of selected) {
+    const { [key]: _old, ...typed } = el.typed || {};
+    changes.set(el.id, { ...changes.get(el.id), typed: remember && oneAnswer ? { ...typed, [key]: mm } : typed });
+  }
+  if (step) saveStepHistory(key); else saveHistory();
+  applyChanges(changes);
+}
+
+/** Dots per press of an arrow key: 0.5 mm, 1 mm with Shift, one dot with Alt */
+const stepDots = (e) => (e.altKey ? 1 : e.shiftKey ? 8 : 4);
+
+function stepMeasure(key, dots) {
+  const now = measuredDots(key);
+  if (now === null) return;
+  const typed = parseMm(shownMeasure(key));
+  // Step from the number on screen, unless a single dot is wanted
+  const single = Math.abs(dots) % GRID_DOTS !== 0;
+  const mm = (single || typed === null ? now / DOTS_PER_MM : typed) + dots / DOTS_PER_MM;
+  setMeasure(key, Math.round(mm * 1000) / 1000, { step: true, remember: !single });
+}
+
+// ---------------------------------------------------------------------------
+// Fields
+// ---------------------------------------------------------------------------
+
+/** Refresh every mm field, leaving one that is being typed in alone */
+function syncMeasureFields() {
+  $$('[data-mm]').forEach((input) => {
+    if (input.dataset.dirty && input === document.activeElement) return;
+    const value = shownMeasure(input.dataset.mm);
+    if (input.value !== value) input.value = value;
+    if (input.dataset.mm !== 'margin') input.placeholder = value === '' ? 'Mixed' : '';
+  });
+}
+
+/** Apply what was typed in a mm field */
+function commitMeasureField(input) {
+  if (!input.dataset.dirty) return;
+  delete input.dataset.dirty;
+  const mm = parseMm(input.value);
+  if (mm === null) {
+    if (input.value.trim() !== '') showToast('Type a size in mm, like 7.5', 'warning');
+  } else if (input.value.trim() !== shownMeasure(input.dataset.mm)) {
+    const limit = MAX_SIZE_MM;
+    setMeasure(input.dataset.mm, Math.max(-limit, Math.min(limit, mm)));
+  }
+  syncMeasureFields();
+}
+
+/** One set of listeners for all mm fields, including those the phone sheet adds later */
+function initMeasureFields() {
+  const field = (e) => e.target.closest?.('[data-mm]');
+  document.addEventListener('input', (e) => { const f = field(e); if (f) f.dataset.dirty = '1'; });
+  document.addEventListener('change', (e) => { const f = field(e); if (f) commitMeasureField(f); });
+  document.addEventListener('focusin', (e) => field(e)?.select());
+  document.addEventListener('focusout', (e) => { const f = field(e); if (f) commitMeasureField(f); });
+  document.addEventListener('keydown', (e) => {
+    const input = field(e);
+    if (!input) return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      commitMeasureField(input);
+      input.select();
+    } else if (e.key === 'Escape') {
+      // Only drops what was typed; the item stays selected
+      e.preventDefault();
+      e.stopPropagation();
+      delete input.dataset.dirty;
+      syncMeasureFields();
+      input.blur();
+    } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      commitMeasureField(input);
+      stepMeasure(input.dataset.mm, e.key === 'ArrowUp' ? stepDots(e) : -stepDots(e));
+    }
+  }, true);
+  document.addEventListener('click', (e) => {
+    const stepper = e.target.closest?.('[data-mm-step]');
+    if (stepper) stepMeasure(stepper.dataset.mmFor, Number(stepper.dataset.mmStep));
+    if (e.target.closest?.('[data-lock-toggle]')) toggleLock();
+    const fix = e.target.closest?.('[data-size-fix]');
+    if (fix) applySizeFix(fix.dataset.sizeFix);
+  });
+}
+
+const SIDE_NAMES = { left: 'left', top: 'top', right: 'right', bottom: 'bottom', edge: 'edge' };
+const listSides = (sides) => sides.map((s) => SIDE_NAMES[s]).join(' and ');
+
+/** Things worth knowing about the selection's size, with one-click fixes */
+function sizeNotes() {
+  const selected = getSelectedElements();
+  const notes = [];
+  const mm = (dots) => formatMm(dots / DOTS_PER_MM);
+
+  if (selected.length === 1) {
+    const [el] = selected;
+    const code = isCode(el) && codeGeometry(el);
+    if (code?.sharp) {
+      const area = labelArea();
+      const max = el.type === 'qr' ? Math.min(area.width, area.height) : isQuarterTurned(el) ? area.height : area.width;
+      const { printed, exact, choices } = sharpSizes(code.unit, codeSize(el), max);
+      const border = el.type === 'qr' && code.ink < code.unit
+        ? `, or ${mm((printed / code.unit) * code.ink)} mm without its white border` : '';
+      notes.push({
+        text: !printed
+          ? `Too small to print. It needs at least ${mm(code.unit)} mm.`
+          : `Prints ${mm(printed)} mm wide${border}.${exact ? '' : ' Only some sizes print sharply.'}`,
+        warn: !printed,
+        fixes: choices.map((size) => ({ label: `Make it ${mm(size)} mm`, fix: `size:${size}` })),
+      });
+    }
+    if (el.type === 'text' && !el.autoScale && el.text && !hasTemplateTokens(el.text)
+      && !state.editingTextId && !state.renderer.measureTextBox(el).fits) {
+      notes.push({ text: "The text doesn't fit in its box.", warn: true, fixes: [{ label: 'Shrink to fit', fix: 'shrink' }] });
+    }
+    const { outside, crossing } = labelProblems(el);
+    if (outside.length) notes.push({ text: `Goes past the ${listSides(outside)} of the label, so part won't print.`, warn: true });
+    else if (crossing.length) notes.push({ text: `Inside the ${formatMm(state.layout.margin, 3)} mm margin at the ${listSides(crossing)}.`, warn: true });
+  }
+  return notes;
+}
+
+function syncSizeNotes() {
+  const html = sizeNotes().map(({ text, warn, fixes = [] }) => `
+    <div class="size-note${warn ? ' size-note-warn' : ''}">
+      <p>${escapeHtml(text)}</p>
+      ${fixes.length ? `<div class="size-note-fixes">${fixes.map((f) =>
+    `<button type="button" class="btn btn-outline btn-sm" data-size-fix="${f.fix}">${escapeHtml(f.label)}</button>`).join('')}</div>` : ''}
+    </div>`).join('');
+  $$('[data-size-notes]').forEach((box) => {
+    // Rewriting it for nothing would take the focus off its buttons
+    if (box.dataset.html === html) return;
+    box.dataset.html = html;
+    box.innerHTML = html;
+  });
+}
+
+function applySizeFix(fix) {
+  const el = getSelected();
+  if (!el) return;
+  if (fix === 'shrink') {
+    const fontSize = state.renderer.fittingFontSize(el);
+    const mm = Math.floor((fontSize * letterRatio(el) * 10) / DOTS_PER_MM) / 10;
+    setMeasure('letter', Math.max(0.5, mm));
+    setStatus(`Letters are now ${formatMm(mm)} mm high`);
+    return;
+  }
+  const size = Number(fix.split(':')[1]);
+  const width = size;
+  const height = el.type === 'qr' ? size : el.height;
+  saveHistory();
+  // Grow or shrink around the middle, whole dots only
+  applyChanges(new Map([[el.id, {
+    width, height,
+    x: Math.round(el.x + (el.width - width) / 2),
+    y: Math.round(el.y + (el.height - height) / 2),
+  }]]));
+}
+
+/** Size fields, notes and label settings beside the canvas */
+function syncSizePanel() {
+  const selected = getSelectedElements();
+  $('#props-size').classList.toggle('hidden', !selected.length);
+  $('#label-settings').classList.toggle('hidden', selected.length > 0);
+  $('#gap-fields').classList.toggle('hidden', selected.length < 2);
+  const locked = selected.length > 0 && selected.every((el) => el.locked);
+  $$('[data-lock-toggle]').forEach((btn) => {
+    btn.setAttribute('aria-pressed', String(locked));
+    const label = btn.querySelector('.btn-label');
+    if (label) label.textContent = locked ? 'Locked' : 'Lock';
+  });
+  syncMeasureFields();
+  syncSizeNotes();
+
+  $$('[data-layout-toggle]').forEach((control) => {
+    const on = state.layout[control.dataset.layoutToggle];
+    if (control.type === 'checkbox') control.checked = on;
+    else control.setAttribute('aria-pressed', String(on));
+  });
+}
+
+function toggleLock() {
+  const selected = getSelectedElements();
+  if (!selected.length) return;
+  const locked = !selected.every((el) => el.locked);
+  saveHistory();
+  applyChanges(new Map(selected.map((el) => [el.id, { locked }])));
+  setStatus(locked ? 'Locked in place. Typed numbers still move it.' : 'Unlocked');
+}
+
+// ---------------------------------------------------------------------------
+// Rulers, size readout, real size
+// ---------------------------------------------------------------------------
+
+let rulerFrame = null;
+
+function scheduleRulers() {
+  if (rulerFrame) return;
+  rulerFrame = requestAnimationFrame(() => {
+    rulerFrame = null;
+    const on = state.layout.rulers && !state.mobile.isMobile;
+    $('.canvas-stage').classList.toggle('has-rulers', on);
+    if (!on) return;
+    const { canvas, zoom, baseLabelOffsetX, baseLabelOffsetY } = state.renderer;
+    const rect = canvas.getBoundingClientRect();
+    const zone = zoneOffset(state.activeZone);
+    drawRulers({ x: $('#ruler-x'), y: $('#ruler-y') }, {
+      left: rect.left + (baseLabelOffsetX + zone.x) * zoom,
+      top: rect.top + (baseLabelOffsetY + zone.y) * zoom,
+      zoom,
+      ...labelArea(),
+      selected: getMultiElementBounds(getSelectedElements()),
+    });
+  });
+}
+
+let readoutTimer = null;
+
+/** Size and edge distances next to the selection, while it moves */
+function showReadout({ linger = 0, angle = null } = {}) {
+  const box = $('#size-readout');
+  const selected = getSelectedElements();
+  const bounds = getMultiElementBounds(selected);
+  if (!box || !bounds) return;
+  clearTimeout(readoutTimer);
+
+  const edge = (key) => formatMm(measuredDots(key) / DOTS_PER_MM);
+  const size = selected.length === 1 ? seenSize(selected[0]) : bounds;
+  $('#size-readout-size').textContent = angle !== null
+    ? `${Math.round(angle)}°`
+    : `${formatMm(size.width / DOTS_PER_MM)} × ${formatMm(size.height / DOTS_PER_MM)} mm`;
+  $('#size-readout-edges').textContent = `Left ${edge('left')} · Right ${edge('right')} · Top ${edge('top')} · Bottom ${edge('bottom')}`;
+  box.classList.remove('hidden');
+
+  const { canvas, zoom, baseLabelOffsetX, baseLabelOffsetY } = state.renderer;
+  const rect = canvas.getBoundingClientRect();
+  const stage = $('.canvas-stage').getBoundingClientRect();
+  const zone = zoneOffset(selected[0].zone);
+  const centre = rect.left - stage.left + (baseLabelOffsetX + zone.x + bounds.x + bounds.width / 2) * zoom;
+  const top = rect.top - stage.top + (baseLabelOffsetY + zone.y + bounds.y) * zoom;
+  const below = top + bounds.height * zoom + 14;
+  const space = 8;
+  const y = below + box.offsetHeight + space <= stage.height ? below : top - box.offsetHeight - 40;
+  box.style.left = `${Math.max(space, Math.min(stage.width - box.offsetWidth - space, centre - box.offsetWidth / 2))}px`;
+  box.style.top = `${Math.max(space, y)}px`;
+  if (linger) readoutTimer = setTimeout(hideReadout, linger);
+}
+
+function hideReadout() {
+  clearTimeout(readoutTimer);
+  $('#size-readout')?.classList.add('hidden');
+}
+
+const CARD_MM = { width: 85.6, height: 53.98 };
+const DEFAULT_SCREEN_PX_PER_MM = 96 / 25.4;
+
+/** CSS pixels in a real millimetre on this screen, at the current browser zoom */
+const screenPxPerMm = () => state.layout.screen && state.layout.screen / window.devicePixelRatio;
+
+/** Show the label as big as it really is */
+function zoomToRealSize() {
+  const pxPerMm = screenPxPerMm();
+  if (!pxPerMm) {
+    openScreenSizeDialog();
+    return;
+  }
+  state.zoom = Math.max(ZOOM.MIN, Math.min(ZOOM.MAX, pxPerMm / DOTS_PER_MM));
+  updateZoom();
+  resetPanOffset();
+  centerStageScroll($('#canvas-container').parentElement);
+  setStatus('Label shown at its real size');
+}
+
+function drawCardOutline() {
+  const pxPerMm = Number($('#screen-size-slider').value);
+  const card = $('#screen-size-card');
+  card.style.width = `${CARD_MM.width * pxPerMm}px`;
+  card.style.height = `${CARD_MM.height * pxPerMm}px`;
+}
+
+function openScreenSizeDialog() {
+  $('#screen-size-slider').value = screenPxPerMm() || DEFAULT_SCREEN_PX_PER_MM * (state.mobile.isMobile ? 1.6 : 1);
+  drawCardOutline();
+  $('#screen-size-dialog').classList.remove('hidden');
+}
+
+const closeScreenSizeDialog = () => $('#screen-size-dialog').classList.add('hidden');
+
+function saveScreenSize() {
+  state.layout.screen = Number($('#screen-size-slider').value) * window.devicePixelRatio;
+  saveLayoutSettings();
+  closeScreenSizeDialog();
+  zoomToRealSize();
+}
+
+// ---------------------------------------------------------------------------
+// Test label
+// ---------------------------------------------------------------------------
+
+/** Items that draw a ruler over the current label */
+function rulerElements() {
+  const { ticks, numbers } = rulerMarks(labelArea(), isRoundLabel());
+  const box = { width: 32, height: 20 };
+  return [
+    ...ticks.map((tick) => createShapeElement('rectangle', tick)),
+    ...numbers.map(({ x, y, text }) => createTextElement(text, {
+      ...box, x: x - box.width / 2, y: y - box.height / 2, fontSize: 16, fontWeight: 'bold', align: 'center',
+    })),
+  ];
+}
+
+/** Print a ruler on one label, to check sizes with a real one */
+async function printRuler() {
+  if (!tryBeginPrint()) return;
+  $('#print-settings-dialog').classList.add('hidden');
+  const buttons = $$('[data-print-ruler]');
+  buttons.forEach((btn) => { btn.disabled = true; });
+  try {
+    if (!(await ensureConnected())) {
+      setStatus('Printer not connected. Press Connect, choose your printer, then print again.', { error: true });
+      return;
+    }
+    setStatus('Printing a ruler…');
+    const { density, feed } = state.printSettings;
+    await print(state.transport, rasterForPrinter(rulerElements()), {
+      isBLE: state.connectionType === 'ble',
+      deviceName: state.transport.getDeviceName?.() || '',
+      printerModel: state.printSettings.printerModel,
+      density,
+      feed,
+      continuous: !!state.labelSize?.continuous,
+      onProgress: (progress) => setStatus(`Printing a ruler… ${progress}%`),
+    });
+    setStatus('Ready');
+    showToast('Ruler printed. Hold a real ruler against it: the marks are 1 mm apart, and longer every 5 and 10 mm.', 'success', 9000);
+  } catch (error) {
+    logError(error, 'printRuler');
+    const msg = `Ruler print failed. ${error?.message || 'Unknown error'}`;
+    setStatus(msg, { error: true });
+    showToast(msg, 'error');
+  } finally {
+    buttons.forEach((btn) => { btn.disabled = false; });
+    endPrint();
+  }
+}
+
+/** Buttons and switches that belong to measuring */
+function initMeasuring() {
+  initMeasureFields();
+  $$('[data-print-ruler]').forEach((btn) => btn.addEventListener('click', () => {
+    if (state.mobile.menuOpen) closeMobileMenu();
+    printRuler();
+  }));
+  $$('[data-layout-toggle]').forEach((control) => {
+    control.addEventListener(control.type === 'checkbox' ? 'change' : 'click', () => {
+      const key = control.dataset.layoutToggle;
+      state.layout[key] = control.type === 'checkbox' ? control.checked : !state.layout[key];
+      saveLayoutSettings();
+      syncSizePanel();
+      scheduleRulers();
+    });
+  });
+  $$('[data-real-size]').forEach((btn) => btn.addEventListener('click', () => {
+    if (state.mobile.menuOpen) closeMobileMenu();
+    zoomToRealSize();
+  }));
+  $$('[data-screen-size]').forEach((btn) => btn.addEventListener('click', () => {
+    if (state.mobile.menuOpen) closeMobileMenu();
+    openScreenSizeDialog();
+  }));
+  $('#screen-size-slider').addEventListener('input', drawCardOutline);
+  $('#screen-size-save').addEventListener('click', saveScreenSize);
+  $('#screen-size-cancel').addEventListener('click', closeScreenSizeDialog);
+
+  $('.stage-scroll').addEventListener('scroll', scheduleRulers, { passive: true });
+  new ResizeObserver(scheduleRulers).observe($('.canvas-stage'));
+  document.fonts?.addEventListener?.('loadingdone', () => {
+    refreshLetterHeights();
+    state.renderer.clearCache();
+    render();
+    updatePropertiesPanel();
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Label sizes the user typed in
+// ---------------------------------------------------------------------------
+
+const SAVED_SIZES_KEY = 'phomymo_label_sizes';
+const MAX_SAVED_SIZES = 20;
+let customSizeEdited = false; // typed since it was last remembered
+let lastSavedSizeKey = null;  // replaced while the same size is still being worked out
+
+function readSavedSizes() {
+  const saved = safeJsonParse(safeStorageGet(SAVED_SIZES_KEY), []);
+  return Array.isArray(saved) ? saved.filter((s) => s?.width > 0 && s?.height > 0) : [];
+}
+
+const savedSizeEntries = () => Object.fromEntries(readSavedSizes().map((size) => [labelSizeKey(size), size]));
+
+/** Rebuild the "Your sizes" part of both label size menus */
+function refreshSavedSizes() {
+  const saved = savedSizeEntries();
+  for (const [key, size] of Object.entries(LABEL_SIZES)) if (size.saved) delete LABEL_SIZES[key];
+  const own = Object.entries(saved).filter(([key]) => !LABEL_SIZES[key]);
+  for (const [key, size] of own) LABEL_SIZES[key] = { ...size, saved: true };
+
+  for (const select of [$('#label-size'), $('#mobile-label-size')]) {
+    if (!select) continue;
+    const { value } = select;
+    select.querySelectorAll('[data-saved]').forEach((option) => option.remove());
+    const before = select.querySelector('option[value="custom"]');
+    const add = (text, optionValue) => {
+      const option = document.createElement('option');
+      option.dataset.saved = '';
+      option.textContent = text;
+      if (optionValue) option.value = optionValue; else option.disabled = true;
+      select.insertBefore(option, before);
+    };
+    if (own.length) add('── Your sizes ──');
+    for (const [key, size] of own) {
+      add(size.round ? `${size.width} mm round` : `${size.width} × ${size.height} mm${size.continuous ? ', continuous' : ''}`, key);
+    }
+    select.value = value;
+  }
+  syncDeleteSizeButtons();
+}
+
+function syncDeleteSizeButtons() {
+  const saved = !!LABEL_SIZES[$('#label-size').value]?.saved;
+  $$('[data-delete-size]').forEach((btn) => btn.classList.toggle('hidden', !saved));
+}
+
+/** Keep a typed label size for next time */
+function rememberCustomSize() {
+  if (!customSizeEdited || $('#label-size').value !== 'custom') return;
+  customSizeEdited = false;
+  const { width, height, round, continuous } = sizeOnRoll(state.labelSize);
+  const size = { width, height, ...(round && { round }), ...(continuous && { continuous }) };
+  const key = labelSizeKey(size);
+  const others = readSavedSizes().filter((s) => ![key, lastSavedSizeKey].includes(labelSizeKey(s)));
+  const isPreset = LABEL_SIZES[key] && !LABEL_SIZES[key].saved;
+  lastSavedSizeKey = isPreset ? null : key;
+  safeStorageSet(SAVED_SIZES_KEY, safeJsonStringify(isPreset ? others : [...others, size].slice(-MAX_SAVED_SIZES)));
+  refreshSavedSizes();
+}
+
+function deleteSavedSize() {
+  const key = $('#label-size').value;
+  if (!LABEL_SIZES[key]?.saved) return;
+  safeStorageSet(SAVED_SIZES_KEY, safeJsonStringify(readSavedSizes().filter((s) => labelSizeKey(s) !== key)));
+  // The label itself keeps this size
+  $('#label-size').value = 'custom';
+  refreshSavedSizes();
+  syncLabelSizeMenu();
+  syncMobileLabelSize();
+  setStatus('Size removed from the list');
+}
+
+function initSavedSizes() {
+  refreshSavedSizes();
+  $$('[data-delete-size]').forEach((btn) => btn.addEventListener('click', deleteSavedSize));
+  for (const selector of ['#custom-size', '#mobile-custom-size']) {
+    $(selector)?.addEventListener('focusout', (e) => {
+      if (!e.currentTarget.contains(e.relatedTarget)) rememberCustomSize();
+    });
   }
 }
 
@@ -2920,8 +3727,7 @@ function getQRInfo(el) {
 }
 
 function formatQRInfoSummary(info) {
-  const dots = Number.isInteger(info.moduleDots) ? `${info.moduleDots}` : info.moduleDots.toFixed(1);
-  return `v${info.version} · ${info.size}×${info.size} · ${info.moduleMm.toFixed(2)} mm (${dots} dot${info.moduleDots === 1 ? '' : 's'})`;
+  return `v${info.version} · ${info.size}×${info.size} · ${info.moduleMm.toFixed(2)} mm squares`;
 }
 
 function formatQRInfoDetail(info) {
@@ -3215,7 +4021,7 @@ function fixSelectedQRSize() {
   if (!info.ok || !Number.isFinite(info.fixMm)) return;
   const dims = state.renderer.getSingleLabelDimensions();
   const maxSize = Math.floor(Math.min(dims.width, dims.height));
-  const want = Math.ceil(info.fixMm * 8);
+  const want = toDots(info.fixMm);
   const size = Math.max(16, Math.min(want, maxSize));
   const cx = el.x + el.width / 2;
   const cy = el.y + el.height / 2;
@@ -3385,6 +4191,7 @@ function updatePropertiesPanel() {
   const empty = $('#props-empty');
   if (emptyPropsMarkup === null) emptyPropsMarkup = empty.innerHTML;
   updateInspectorHeader(element, selectedCount);
+  syncSizePanel();
 
   // Handle multi-selection or no selection
   if (!element) {
@@ -3398,6 +4205,7 @@ function updatePropertiesPanel() {
     }
     empty.classList.remove('hidden');
     $('#props-content').classList.add('hidden');
+    updateMobileUI();
     return;
   }
 
@@ -3405,10 +4213,6 @@ function updatePropertiesPanel() {
   $('#props-content').classList.remove('hidden');
 
   // Update common properties
-  setFieldValue('#prop-x', Math.round(element.x));
-  setFieldValue('#prop-y', Math.round(element.y));
-  setFieldValue('#prop-width', Math.round(element.width));
-  setFieldValue('#prop-height', Math.round(element.height));
   setFieldValue('#prop-rotation', Math.round(element.rotation || 0));
 
   // Update layer number (1-indexed for display, position in array determines z-order)
@@ -3429,7 +4233,6 @@ function updatePropertiesPanel() {
       $('#props-text').classList.remove('hidden');
       setFieldValue('#prop-text-content', element.text || '');
       setFieldValue('#prop-font-family', element.fontFamily || 'Inter, sans-serif');
-      setFieldValue('#prop-font-size', element.fontSize || 24);
       $('#prop-no-wrap').checked = element.noWrap || false;
       $('#prop-clip-overflow').checked = element.clipOverflow || false;
       $('#prop-auto-scale').checked = element.autoScale || false;
@@ -3491,7 +4294,6 @@ function updatePropertiesPanel() {
       showBarcodeValidation($('#prop-barcode-data'), element.barcodeFormat || 'CODE128');
       setFieldValue('#prop-barcode-format', element.barcodeFormat || 'CODE128');
       $('#prop-barcode-showtext').checked = element.showText !== false;
-      setFieldValue('#prop-barcode-fontsize', element.textFontSize || 12);
       $('#prop-barcode-bold').checked = element.textBold || false;
       $('#barcode-text-options')?.classList.toggle('hidden', element.showText === false);
       break;
@@ -3504,8 +4306,6 @@ function updatePropertiesPanel() {
     case 'shape':
       $('#props-shape').classList.remove('hidden');
       setFieldValue('#prop-shape-type', element.shapeType || 'rectangle');
-      setFieldValue('#prop-stroke-width', element.strokeWidth || 2);
-      setFieldValue('#prop-corner-radius', element.cornerRadius || 0);
       // Show/hide corner radius based on shape type
       const showCornerRadius = element.shapeType === 'rectangle';
       $('#prop-corner-radius-group').classList.toggle('hidden', !showCornerRadius);
@@ -3534,6 +4334,8 @@ function updatePropertiesPanel() {
  * Handle label size change
  */
 function handleLabelSizeChange() {
+  customSizeEdited = false;
+  lastSavedSizeKey = null;
   const select = $('#label-size');
   const value = select.value;
 
@@ -3573,6 +4375,7 @@ function handleLabelSizeChange() {
     $('#custom-size').classList.add('hidden');
     if (LABEL_SIZES[value]) state.labelSize = presetLabelSize(value);
   }
+  syncDeleteSizeButtons();
 
   applyLabelSize();
   updateLengthAdjustButtons();
@@ -3595,8 +4398,8 @@ function checkCustomSizeInputs(widthInput, heightInput, isRound) {
   if (!isRound) checks.push([heightInput, 'Height', LABEL.MIN_HEIGHT, turned ? LABEL.MAX_WIDTH : LABEL.MAX_HEIGHT]);
   for (const [input, name, min, max] of checks) {
     if (!input) continue;
-    const v = Number(input.value);
-    if (input.value === '' || !Number.isFinite(v) || v < min || v > max) {
+    const v = parseMm(input.value);
+    if (v === null || v < min || v > max) {
       const message = `${isRound ? 'Diameter' : name} must be ${min}–${max} mm`;
       const errEl = document.getElementById(errorId);
       if (errEl) {
@@ -3623,7 +4426,7 @@ function handleCustomSizeChange() {
   const isRound = $('#custom-round').checked;
   const turned = !isRound && !!state.labelSize.turned;
   const isContinuous = !isRound && !!$('#custom-continuous')?.checked;
-  // The boxes were range-checked above; validate* parse them to whole mm
+  customSizeEdited = true;
   const w = (turned ? validateLabelHeight : validateLabelWidth)($('#custom-width').value);
   const h = isRound ? w : (turned ? validateLabelWidth : validateLabelHeight)($('#custom-height').value);
 
@@ -4005,113 +4808,26 @@ function getElementAtCanvasPoint(canvasX, canvasY) {
   return getElementAtPoint(x, y, zoneElements);
 }
 
-/**
- * Detect alignment guides and calculate snap adjustments
- * Returns { guides: [...], snapX: number, snapY: number }
- *
- * @param {Object} bounds - { x, y, width, height } of the element(s) being moved
- * @param {Array} excludeIds - IDs to exclude from other element matching
- */
-function detectAlignmentGuides(bounds, excludeIds = []) {
-  const guides = [];
-  // Use label dimensions, not canvas dimensions (canvas includes overflow padding)
-  const labelWidth = state.renderer.labelWidth;
-  const labelHeight = state.renderer.labelHeight;
+/** Where a label starts on the canvas (0,0 unless there are several across) */
+function zoneOffset(zoneIndex = 0) {
+  const zone = state.multiLabel.enabled ? state.renderer.multiLabel.zones[zoneIndex] : null;
+  return zone ? { x: zone.x, y: zone.y } : { x: 0, y: 0 };
+}
 
-  // Element bounds
-  const left = bounds.x;
-  const right = bounds.x + bounds.width;
-  const top = bounds.y;
-  const bottom = bounds.y + bounds.height;
-  const centerX = bounds.x + bounds.width / 2;
-  const centerY = bounds.y + bounds.height / 2;
-
-  // Label center
-  const labelCenterX = labelWidth / 2;
-  const labelCenterY = labelHeight / 2;
-
-  // Track best snap for each axis (closest match)
-  let snapX = null;
-  let snapXDist = GUIDES.SNAP_THRESHOLD;
-  let snapY = null;
-  let snapYDist = GUIDES.SNAP_THRESHOLD;
-
-  // Helper to check and record vertical snap (x position)
-  const checkSnapX = (elementEdge, targetPos, edgeType) => {
-    const dist = Math.abs(elementEdge - targetPos);
-    if (dist < snapXDist) {
-      snapXDist = dist;
-      // Calculate how much to move the element
-      if (edgeType === 'left') snapX = targetPos - left;
-      else if (edgeType === 'right') snapX = targetPos - right;
-      else if (edgeType === 'center') snapX = targetPos - centerX;
-      guides.push({ type: 'v', pos: targetPos });
-    }
-  };
-
-  // Helper to check and record horizontal snap (y position)
-  const checkSnapY = (elementEdge, targetPos, edgeType) => {
-    const dist = Math.abs(elementEdge - targetPos);
-    if (dist < snapYDist) {
-      snapYDist = dist;
-      if (edgeType === 'top') snapY = targetPos - top;
-      else if (edgeType === 'bottom') snapY = targetPos - bottom;
-      else if (edgeType === 'center') snapY = targetPos - centerY;
-      guides.push({ type: 'h', pos: targetPos });
-    }
-  };
-
-  // Check label center alignment
-  checkSnapX(centerX, labelCenterX, 'center');
-  checkSnapY(centerY, labelCenterY, 'center');
-
-  // Check label edge alignment
-  checkSnapX(left, 0, 'left');
-  checkSnapX(right, labelWidth, 'right');
-  checkSnapY(top, 0, 'top');
-  checkSnapY(bottom, labelHeight, 'bottom');
-
-  // Check alignment with other elements
-  for (const other of state.elements) {
-    if (excludeIds.includes(other.id)) continue;
-
-    const oLeft = other.x;
-    const oRight = other.x + other.width;
-    const oTop = other.y;
-    const oBottom = other.y + other.height;
-    const oCenterX = other.x + other.width / 2;
-    const oCenterY = other.y + other.height / 2;
-
-    // Vertical snaps (x positions)
-    checkSnapX(left, oLeft, 'left');
-    checkSnapX(left, oRight, 'left');
-    checkSnapX(right, oLeft, 'right');
-    checkSnapX(right, oRight, 'right');
-    checkSnapX(centerX, oCenterX, 'center');
-
-    // Horizontal snaps (y positions)
-    checkSnapY(top, oTop, 'top');
-    checkSnapY(top, oBottom, 'top');
-    checkSnapY(bottom, oTop, 'bottom');
-    checkSnapY(bottom, oBottom, 'bottom');
-    checkSnapY(centerY, oCenterY, 'center');
-  }
-
-  // Deduplicate guides (same type and position within 1px)
-  const unique = [];
-  for (const guide of guides) {
-    const exists = unique.some(g =>
-      g.type === guide.type && Math.abs(g.pos - guide.pos) < 1
-    );
-    if (!exists) unique.push(guide);
-  }
-
+/** What dragged elements can snap to: everything else on the same label */
+function snapContext(dragged) {
+  const ids = new Set(dragged.map((el) => el.id));
+  const zone = dragged[0].zone || 0;
   return {
-    guides: unique,
-    snapX: snapX || 0,
-    snapY: snapY || 0,
+    area: labelArea(),
+    margin: marginDots(),
+    others: state.elements.filter((el) => !ids.has(el.id) && (el.zone || 0) === zone).map(getElementBounds),
+    reach: Math.min(GRID_DOTS, SNAP_REACH_PX / state.zoom),
   };
 }
+
+const SNAP_REACH_PX = 6;
+const DRAG_START_PX = 3;
 
 /**
  * Get element with canvas-adjusted position for multi-label mode
@@ -4146,343 +4862,6 @@ function getBoundsWithCanvasPos(bounds, zoneIndex) {
     cx: bounds.cx + zone.x,
     cy: bounds.cy + zone.y,
   };
-}
-
-/**
- * Handle canvas mouse down
- */
-function handleCanvasMouseDown(e) {
-  const pos = getCanvasPos(e);
-
-  // If inline editing is active, clicking on canvas closes it
-  if (state.editingTextId) {
-    // Don't close immediately - let the dblclick event fire first if it's a double-click
-    return;
-  }
-
-  // In multi-label mode, check which zone was clicked and switch if needed
-  if (state.multiLabel.enabled) {
-    const { zoneIndex } = getZoneRelativePos(pos.x, pos.y);
-    if (zoneIndex !== null && zoneIndex !== state.activeZone) {
-      // Switch to clicked zone
-      setActiveZone(zoneIndex);
-    }
-  }
-
-  // Use zone-aware element detection
-  const clickedElement = getElementAtCanvasPoint(pos.x, pos.y);
-  const selectedElements = getSelectedElements();
-  const isMultiSelect = state.selectedIds.length > 1;
-
-  // For multi-selection or groups, check group bounding box handles first
-  if (isMultiSelect || (selectedElements.length === 1 && selectedElements[0].groupId)) {
-    const rawBounds = getMultiElementBounds(selectedElements);
-    // Adjust bounds for canvas position in multi-label mode
-    const bounds = selectedElements.length > 0
-      ? getBoundsWithCanvasPos(rawBounds, selectedElements[0].zone || 0)
-      : rawBounds;
-    if (bounds) {
-      const handle = getGroupHandleAtPoint(pos.x, pos.y, bounds);
-      if (handle) {
-        saveHistory();
-        state.isDragging = true;
-        state.dragStartX = pos.x;
-        state.dragStartY = pos.y;
-        state.dragStartElements = selectedElements.map(el => ({ ...el }));
-        state.dragStartBounds = { ...rawBounds }; // Store raw bounds for calculations
-
-        if (handle === HandleType.ROTATE) {
-          state.dragType = 'group-rotate';
-          // Calculate starting angle using canvas-adjusted center
-          const angle = Math.atan2(pos.y - bounds.cy, pos.x - bounds.cx);
-          state.dragStartAngle = (angle * 180) / Math.PI + 90;
-        } else {
-          state.dragType = 'group-resize';
-          state.dragHandle = handle;
-        }
-        return;
-      }
-    }
-  }
-
-  // Single element: check individual handles
-  if (state.selectedIds.length === 1) {
-    const selected = selectedElements[0];
-    if (selected) {
-      // Get element with canvas-adjusted position for handle detection
-      const adjustedElement = getElementWithCanvasPos(selected);
-      const handle = getHandleAtPoint(pos.x, pos.y, adjustedElement);
-      if (handle) {
-        saveHistory();
-        state.isDragging = true;
-        state.dragStartX = pos.x;
-        state.dragStartY = pos.y;
-        state.dragStartElements = [{ ...selected }]; // Store original element
-
-        if (handle === HandleType.ROTATE) {
-          state.dragType = 'rotate';
-        } else {
-          state.dragType = 'resize';
-          state.dragHandle = handle;
-        }
-        return;
-      }
-    }
-  }
-
-  // Check if clicking on an element
-  if (clickedElement) {
-    // Shift+click toggles selection
-    if (e.shiftKey) {
-      toggleElementSelection(clickedElement.id);
-    } else {
-      // Check if clicking on already-selected element
-      const alreadySelected = state.selectedIds.includes(clickedElement.id);
-      if (!alreadySelected) {
-        selectElement(clickedElement.id);
-      }
-    }
-
-    // Start move drag for all selected elements
-    const currentSelected = getSelectedElements();
-    saveHistory();
-    state.isDragging = true;
-    state.dragType = currentSelected.length > 1 ? 'group-move' : 'move';
-    state.dragStartX = pos.x;
-    state.dragStartY = pos.y;
-    state.dragStartElements = currentSelected.map(el => ({ ...el }));
-    state.dragStartBounds = getMultiElementBounds(currentSelected);
-    return;
-  }
-
-  // Clicked on empty area - but still in a valid zone in multi-label mode
-  if (state.multiLabel.enabled) {
-    const { zoneIndex } = getZoneRelativePos(pos.x, pos.y);
-    if (zoneIndex === null) {
-      // Clicked in gap, just deselect
-      deselect();
-      return;
-    }
-  }
-
-  deselect();
-}
-
-/**
- * Handle canvas mouse move
- */
-function handleCanvasMouseMove(e) {
-  const pos = getCanvasPos(e);
-  const canvas = state.renderer.canvas;
-
-  if (state.isDragging && state.dragStartElements) {
-    const dx = pos.x - state.dragStartX;
-    const dy = pos.y - state.dragStartY;
-
-    switch (state.dragType) {
-      case 'move':
-        // Single element move
-        const el = state.dragStartElements[0];
-        let newX = el.x + dx;
-        let newY = el.y + dy;
-        // Detect alignment guides and get snap adjustments
-        const snapResult = detectAlignmentGuides(
-          { x: newX, y: newY, width: el.width, height: el.height },
-          [el.id]
-        );
-        // Apply soft snap
-        newX += snapResult.snapX;
-        newY += snapResult.snapY;
-        modifyElement(el.id, { x: newX, y: newY });
-        state.alignmentGuides = snapResult.guides;
-        break;
-
-      case 'group-move':
-        // Multi-element move - first move without snap to calculate bounds
-        state.elements = moveElements(
-          state.elements,
-          state.dragStartElements.map(e => e.id),
-          dx, dy
-        );
-        // Detect alignment guides for the group bounds
-        const movedElements = getSelectedElements();
-        const groupBounds = getMultiElementBounds(movedElements);
-        if (groupBounds) {
-          const groupSnapResult = detectAlignmentGuides(
-            { x: groupBounds.x, y: groupBounds.y, width: groupBounds.width, height: groupBounds.height },
-            movedElements.map(e => e.id)
-          );
-          // Apply soft snap by moving elements again by snap offset
-          if (groupSnapResult.snapX !== 0 || groupSnapResult.snapY !== 0) {
-            state.elements = moveElements(
-              state.elements,
-              movedElements.map(e => e.id),
-              groupSnapResult.snapX, groupSnapResult.snapY
-            );
-          }
-          state.alignmentGuides = groupSnapResult.guides;
-        }
-        // Reset start positions for continuous drag
-        state.dragStartElements = getSelectedElements().map(e => ({ ...e }));
-        state.dragStartX = pos.x;
-        state.dragStartY = pos.y;
-        render();
-        break;
-
-      case 'resize':
-        // Single element resize
-        const resizeEl = state.dragStartElements[0];
-        // For images with lockAspectRatio, preserve aspect by default (Shift to unlock)
-        // For other elements, Shift preserves aspect
-        const isLockedImage = resizeEl.type === 'image' && resizeEl.lockAspectRatio !== false;
-        const preserveAspect = isLockedImage ? !e.shiftKey : e.shiftKey;
-        const newBounds = calculateResize(resizeEl, state.dragHandle, dx, dy, preserveAspect);
-        modifyElement(resizeEl.id, constrainSize({ ...resizeEl, ...newBounds }));
-        break;
-
-      case 'group-resize':
-        // Multi-element resize - scale from original positions
-        const { scaleX, scaleY } = calculateGroupResize(
-          state.dragStartBounds,
-          state.dragHandle,
-          dx, dy,
-          e.shiftKey
-        );
-
-        // Determine if this is a side handle (only one dimension changes)
-        const isHorizontalSide = state.dragHandle === HandleType.E || state.dragHandle === HandleType.W;
-        const isVerticalSide = state.dragHandle === HandleType.N || state.dragHandle === HandleType.S;
-
-        // Apply scale to original elements, not current state
-        const scaledElements = state.dragStartElements.map(origEl => {
-          const elCx = origEl.x + origEl.width / 2;
-          const elCy = origEl.y + origEl.height / 2;
-          const centerX = state.dragStartBounds.cx;
-          const centerY = state.dragStartBounds.cy;
-
-          // For side handles, only scale in one direction
-          const effectiveScaleX = isVerticalSide ? 1 : scaleX;
-          const effectiveScaleY = isHorizontalSide ? 1 : scaleY;
-
-          // Scale position relative to group center
-          const newCx = centerX + (elCx - centerX) * effectiveScaleX;
-          const newCy = centerY + (elCy - centerY) * effectiveScaleY;
-
-          // Scale size - for side handles, only change one dimension
-          const newWidth = Math.max(origEl.width * effectiveScaleX, ELEMENT.MIN_WIDTH);
-          const newHeight = Math.max(origEl.height * effectiveScaleY, ELEMENT.MIN_HEIGHT);
-
-          return {
-            ...origEl,
-            x: newCx - newWidth / 2,
-            y: newCy - newHeight / 2,
-            width: newWidth,
-            height: newHeight,
-          };
-        });
-
-        // Update elements in state
-        state.elements = state.elements.map(el => {
-          const scaled = scaledElements.find(s => s.id === el.id);
-          return scaled || el;
-        });
-
-        // Clear caches for resized elements
-        state.dragStartElements.forEach(el => state.renderer.clearCache(el.id));
-        render();
-        break;
-
-      case 'rotate':
-        // Single element rotation - use canvas-adjusted position for calculation
-        const rotEl = state.dragStartElements[0];
-        const adjustedRotEl = getElementWithCanvasPos(rotEl);
-        let rotation = calculateRotation(adjustedRotEl, pos.x, pos.y);
-        if (!e.shiftKey) {
-          rotation = snapRotation(rotation);
-        }
-        modifyElement(rotEl.id, { rotation });
-        break;
-
-      case 'group-rotate':
-        // Multi-element rotation around group center - adjust bounds for canvas position
-        const adjustedBounds = getBoundsWithCanvasPos(state.dragStartBounds, state.dragStartElements[0]?.zone || 0);
-        const currentAngle = Math.atan2(pos.y - adjustedBounds.cy, pos.x - adjustedBounds.cx);
-        let angleDelta = ((currentAngle * 180) / Math.PI + 90) - state.dragStartAngle;
-        if (!e.shiftKey) {
-          angleDelta = snapRotation(angleDelta);
-        }
-        state.elements = rotateElements(
-          state.elements,
-          state.dragStartElements.map(e => e.id),
-          angleDelta,
-          { x: state.dragStartBounds.cx, y: state.dragStartBounds.cy }
-        );
-        // Update start angle for continuous drag
-        state.dragStartAngle = (currentAngle * 180) / Math.PI + 90;
-        state.dragStartElements = getSelectedElements().map(e => ({ ...e }));
-        render();
-        break;
-    }
-    return;
-  }
-
-  // Update cursor based on what's under mouse
-  const selectedElements = getSelectedElements();
-  const isMultiSelect = state.selectedIds.length > 1;
-
-  // Check group handles for multi-selection
-  if (isMultiSelect || (selectedElements.length === 1 && selectedElements[0].groupId)) {
-    const rawBounds = getMultiElementBounds(selectedElements);
-    const bounds = selectedElements.length > 0
-      ? getBoundsWithCanvasPos(rawBounds, selectedElements[0].zone || 0)
-      : rawBounds;
-    if (bounds) {
-      const handle = getGroupHandleAtPoint(pos.x, pos.y, bounds);
-      if (handle) {
-        canvas.style.cursor = getCursorForHandle(handle, 0);
-        return;
-      }
-    }
-  }
-
-  // Check single element handles
-  if (state.selectedIds.length === 1) {
-    const selected = selectedElements[0];
-    if (selected) {
-      const adjustedElement = getElementWithCanvasPos(selected);
-      const handle = getHandleAtPoint(pos.x, pos.y, adjustedElement);
-      if (handle) {
-        canvas.style.cursor = getCursorForHandle(handle, selected.rotation);
-        return;
-      }
-    }
-  }
-
-  const hovered = getElementAtCanvasPoint(pos.x, pos.y);
-  canvas.style.cursor = hovered ? 'move' : 'crosshair';
-}
-
-/**
- * Handle canvas mouse up
- */
-function handleCanvasMouseUp() {
-  const wasDragging = state.isDragging;
-  state.isDragging = false;
-  state.dragType = null;
-  state.dragHandle = null;
-  state.dragStartElements = null;
-  state.dragStartBounds = null;
-  state.dragStartAngle = 0;
-  // Clear alignment guides when drag ends
-  if (state.alignmentGuides.length > 0) {
-    state.alignmentGuides = [];
-    render();
-  }
-  // Auto-clone after drag/resize operations
-  if (wasDragging) {
-    autoCloneIfEnabled();
-    render();
-  }
 }
 
 // =============================================================================
@@ -4527,6 +4906,7 @@ function startLongPressTimer(element, pos) {
   state.pointer.longPressTriggered = false;
   state.pointer.longPressTimer = setTimeout(() => {
     state.pointer.longPressTriggered = true;
+    endDrag();
     handleLongPress(element, pos);
   }, TOUCH.LONG_PRESS_DURATION_MS);
 }
@@ -4684,6 +5064,7 @@ function applyPanOffset() {
   if (container) {
     container.style.transform = `translate(${state.panOffset.x}px, ${state.panOffset.y}px)`;
   }
+  scheduleRulers();
 }
 
 /**
@@ -4694,430 +5075,354 @@ function resetPanOffset() {
   applyPanOffset();
 }
 
+/** The selection's handles, or null. Locked items have none. */
+function handleAt(pos, isTouch) {
+  const selected = getSelectedElements();
+  if (!selected.length || selected.some((el) => el.locked)) return null;
+  if (selected.length > 1 || selected[0].groupId) {
+    const bounds = getBoundsWithCanvasPos(getMultiElementBounds(selected), selected[0].zone || 0);
+    const handle = getGroupHandleAtPoint(pos.x, pos.y, bounds, isTouch);
+    return handle && { handle, group: true, bounds };
+  }
+  const handle = getHandleAtPoint(pos.x, pos.y, getElementWithCanvasPos(selected[0]), isTouch);
+  return handle && { handle, group: false };
+}
+
+/** Get ready to drag. Nothing changes until the pointer has really moved. */
+function startDrag(type, pos, handle = null) {
+  const selected = getSelectedElements();
+  state.isDragging = true;
+  state.dragMoved = false;
+  state.dragType = type;
+  state.dragHandle = handle;
+  state.dragStartX = pos.x;
+  state.dragStartY = pos.y;
+  state.dragStartElements = selected.map((el) => ({ ...el }));
+  state.dragStartBounds = getMultiElementBounds(selected);
+}
+
+/**
+ * Press on the canvas: grab a handle, select and grab an element, or deselect
+ * @param {{x, y}} pos - canvas position in dots
+ * @param {?object} clicked - element under the pointer
+ */
+function pressCanvas(pos, clicked, { isTouch, shiftKey }) {
+  const grabbed = handleAt(pos, isTouch);
+  if (grabbed) {
+    cancelLongPress();
+    const { handle, group, bounds } = grabbed;
+    const rotate = handle === HandleType.ROTATE;
+    startDrag(`${group ? 'group-' : ''}${rotate ? 'rotate' : 'resize'}`, pos, rotate ? null : handle);
+    if (group && rotate) {
+      state.dragStartAngle = (Math.atan2(pos.y - bounds.cy, pos.x - bounds.cx) * 180) / Math.PI + 90;
+    }
+    return;
+  }
+
+  if (!clicked) {
+    deselect();
+    return;
+  }
+  if (shiftKey) toggleElementSelection(clicked.id);
+  else if (!state.selectedIds.includes(clicked.id)) selectElement(clicked.id);
+
+  const selected = getSelectedElements();
+  if (selected.length && !selected.some((el) => el.locked)) startDrag('move', pos);
+}
+
+/** Follow the pointer with whatever was grabbed */
+function dragTo(pos, { shiftKey, altKey }) {
+  const dx = pos.x - state.dragStartX;
+  const dy = pos.y - state.dragStartY;
+  if (!state.dragMoved) {
+    if (Math.hypot(dx, dy) * state.zoom < DRAG_START_PX) return;
+    state.dragMoved = true;
+    cancelLongPress();
+    saveHistory();
+  }
+
+  // Alt turns snapping off; positions are still whole printer dots
+  const free = altKey || !state.layout.snap;
+  const drag = {
+    move: dragMove,
+    resize: dragResize,
+    'group-resize': dragGroupResize,
+    rotate: dragRotate,
+    'group-rotate': dragGroupRotate,
+  }[state.dragType];
+  const { changes, guides = [], angle = null } = drag({ pos, dx, dy, shiftKey, free });
+
+  const zone = zoneOffset(state.dragStartElements[0].zone);
+  state.alignmentGuides = guides.map((g) => ({ ...g, pos: g.pos + (g.type === 'v' ? zone.x : zone.y) }));
+  applyChanges(changes);
+  showReadout({ angle });
+}
+
+function dragMove({ dx, dy, free }) {
+  const start = state.dragStartBounds;
+  let moveX = Math.round(start.x + dx) - start.x;
+  let moveY = Math.round(start.y + dy) - start.y;
+  let guides = [];
+  if (!free) {
+    const snapped = snapMove({ ...start, x: start.x + dx, y: start.y + dy }, snapContext(state.dragStartElements));
+    moveX = dx + snapped.dx;
+    moveY = dy + snapped.dy;
+    guides = snapped.guides;
+  }
+  return {
+    changes: new Map(state.dragStartElements.map((el) => [el.id, { x: el.x + moveX, y: el.y + moveY }])),
+    guides,
+  };
+}
+
+function dragResize({ dx, dy, shiftKey, free }) {
+  const el = state.dragStartElements[0];
+  const handle = state.dragHandle;
+  const horizontal = /[ew]/.test(handle);
+  const vertical = /[ns]/.test(handle);
+  const code = isCode(el) ? codeGeometry(el) : null;
+  const sharp = !free && code?.sharp;
+  const keepRatio = el.type === 'qr' || (keepsRatio(el) ? !shiftKey : shiftKey);
+  const raw = calculateResize(el, handle, dx, dy, keepRatio);
+  let { width, height } = raw;
+  const guides = [];
+
+  // Snap the edge being dragged, or the length itself if the item is at an angle
+  const snapWidth = () => {
+    if (free) return Math.round(width);
+    if (el.rotation) return Math.round(width / GRID_DOTS) * GRID_DOTS;
+    const west = handle.includes('w');
+    const snapped = snapEdge(west ? raw.x : raw.x + raw.width, 'x', snapContext([el]));
+    guides.push(...snapped.guides);
+    return west ? raw.x + raw.width - snapped.pos : snapped.pos - raw.x;
+  };
+  const snapHeight = () => {
+    if (free) return Math.round(height);
+    if (el.rotation) return Math.round(height / GRID_DOTS) * GRID_DOTS;
+    const north = handle.includes('n');
+    const snapped = snapEdge(north ? raw.y : raw.y + raw.height, 'y', snapContext([el]));
+    guides.push(...snapped.guides);
+    return north ? raw.y + raw.height - snapped.pos : snapped.pos - raw.y;
+  };
+
+  if (el.type === 'qr') {
+    const side = horizontal ? width : height;
+    width = height = sharp ? nearestSharpSize(code.unit, side) : Math.round(horizontal ? snapWidth() : snapHeight());
+  } else if (keepRatio) {
+    const ratio = raw.width / raw.height;
+    if (horizontal && (!vertical || Math.abs(dx) >= Math.abs(dy))) {
+      width = snapWidth();
+      height = Math.round(width / ratio);
+    } else {
+      height = snapHeight();
+      width = Math.round(height * ratio);
+    }
+  } else {
+    if (horizontal) width = sharp ? nearestSharpSize(code.unit, width) : snapWidth();
+    if (vertical) height = snapHeight();
+  }
+
+  const min = MIN_SIZES[el.type];
+  if (keepRatio && el.type !== 'qr') {
+    const grow = Math.max(1, min.width / Math.max(1, width), min.height / Math.max(1, height));
+    width = Math.round(Math.max(1, width) * grow);
+    height = Math.round(Math.max(1, height) * grow);
+  }
+  const changes = sizeChanges(el, Math.max(min.width, width), Math.max(min.height, height));
+  const place = resizeAround(el, handle, changes.width, changes.height);
+  if (!el.rotation) {
+    place.x = Math.round(place.x);
+    place.y = Math.round(place.y);
+  }
+  return { changes: new Map([[el.id, { ...changes, ...place }]]), guides };
+}
+
+function dragGroupResize({ dx, dy, shiftKey, free }) {
+  const start = state.dragStartBounds;
+  const handle = state.dragHandle;
+  const { newBounds: box } = calculateGroupResize(start, handle, dx, dy, shiftKey);
+  // The side opposite the handle stays where it was
+  const west = handle.includes('w');
+  const north = handle.includes('n');
+  let right = west ? start.x + start.width : start.x + box.width;
+  let bottom = north ? start.y + start.height : start.y + box.height;
+  let left = right - box.width;
+  let top = bottom - box.height;
+  const guides = [];
+  if (!free && !shiftKey) {
+    const context = snapContext(state.dragStartElements);
+    if (/[ew]/.test(handle)) {
+      const snapped = snapEdge(west ? left : right, 'x', context);
+      if (west) left = snapped.pos; else right = snapped.pos;
+      guides.push(...snapped.guides);
+    }
+    if (/[ns]/.test(handle)) {
+      const snapped = snapEdge(north ? top : bottom, 'y', context);
+      if (north) top = snapped.pos; else bottom = snapped.pos;
+      guides.push(...snapped.guides);
+    }
+  }
+  const scaleX = Math.max(1, right - left) / start.width;
+  const scaleY = Math.max(1, bottom - top) / start.height;
+
+  const changes = new Map(state.dragStartElements.map((el) => {
+    const min = MIN_SIZES[el.type];
+    let width = el.width * scaleX;
+    let height = el.height * scaleY;
+    if (el.type === 'qr' || keepsRatio(el)) {
+      const scale = Math.min(scaleX, scaleY);
+      width = el.width * scale;
+      height = el.height * scale;
+    }
+    const size = sizeChanges(el, Math.max(min.width, Math.round(width)),
+      el.type === 'shape' && el.shapeType === 'line' ? el.height : Math.max(min.height, Math.round(height)));
+    const cx = left + (el.x + el.width / 2 - start.x) * scaleX;
+    const cy = top + (el.y + el.height / 2 - start.y) * scaleY;
+    return [el.id, { ...size, x: Math.round(cx - size.width / 2), y: Math.round(cy - size.height / 2) }];
+  }));
+  return { changes, guides };
+}
+
+function dragRotate({ pos, shiftKey }) {
+  const el = state.dragStartElements[0];
+  const angle = calculateRotation(getElementWithCanvasPos(el), pos.x, pos.y);
+  const rotation = shiftKey ? angle : snapRotation(angle);
+  return { changes: new Map([[el.id, { rotation }]]), angle: rotation };
+}
+
+function dragGroupRotate({ pos, shiftKey }) {
+  const start = state.dragStartBounds;
+  const bounds = getBoundsWithCanvasPos(start, state.dragStartElements[0].zone || 0);
+  const pointer = (Math.atan2(pos.y - bounds.cy, pos.x - bounds.cx) * 180) / Math.PI + 90;
+  const turned = pointer - state.dragStartAngle;
+  const angle = shiftKey ? turned : snapRotation(turned);
+  const ids = state.dragStartElements.map((el) => el.id);
+  const rotated = rotateElements(state.dragStartElements, ids, angle, { x: start.cx, y: start.cy });
+  return {
+    changes: new Map(rotated.map(({ id, x, y, rotation }) => [id, { x, y, rotation }])),
+    angle: ((angle % 360) + 360) % 360,
+  };
+}
+
+/** Let go. Returns whether anything was dragged. */
+function endDrag() {
+  const moved = state.isDragging && state.dragMoved;
+  state.isDragging = false;
+  state.dragMoved = false;
+  state.dragType = null;
+  state.dragHandle = null;
+  state.dragStartElements = null;
+  state.dragStartBounds = null;
+  state.dragStartAngle = 0;
+  state.alignmentGuides = [];
+  if (moved) {
+    hideReadout();
+    render();
+    if (state.mobile.propsOpen) populateMobileProps();
+  }
+  return moved;
+}
+
+/** Shared start of a mouse, pen or finger press. Returns the canvas position, or null if it was used up. */
+function beginPress(point) {
+  const pos = getCanvasPos(point);
+
+  // Clicking on the canvas closes the inline editor
+  if (state.editingTextId) {
+    stopInlineEdit(true);
+    return null;
+  }
+  // A number still being typed belongs to the item that is selected now
+  document.activeElement?.closest?.('input, textarea, select')?.blur();
+  hideReadout();
+
+  if (state.multiLabel.enabled) {
+    const { zoneIndex } = getZoneRelativePos(pos.x, pos.y);
+    if (zoneIndex !== null && zoneIndex !== state.activeZone) setActiveZone(zoneIndex);
+  }
+  return pos;
+}
+
 /**
  * Handle canvas pointer down (unified touch/mouse)
  */
 function handleCanvasPointerDown(e) {
   // Skip if touch events are handling this (prevents double-handling on iOS)
-  if (state.pointer.usingTouch && e.pointerType === 'touch') {
-    return;
-  }
+  if (state.pointer.usingTouch && e.pointerType === 'touch') return;
 
   // Prevent default to stop iOS Safari from scrolling/zooming
   e.preventDefault();
-
-  const canvas = state.renderer.canvas;
+  const isTouch = e.pointerType === 'touch';
 
   // Capture pointer for reliable tracking on iOS Safari
-  if (e.pointerType === 'touch') {
-    canvas.setPointerCapture(e.pointerId);
-  }
+  if (isTouch) state.renderer.canvas.setPointerCapture(e.pointerId);
 
   // Track this pointer (raw coordinates for pinch)
-  state.pointer.pointers.set(e.pointerId, {
-    clientX: e.clientX,
-    clientY: e.clientY,
-  });
-
-  // Check for pinch gesture (two fingers)
+  state.pointer.pointers.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
   if (state.pointer.pointers.size === 2) {
     cancelLongPress();
     startPinchGesture();
     return;
   }
+  if (state.pointer.pointers.size > 2) return;
 
-  // For single pointer, continue with normal handling
-  if (state.pointer.pointers.size > 2) {
-    return; // Ignore 3+ finger gestures
-  }
-
-  // Use getCanvasPos for correct coordinate calculation
-  const pos = getCanvasPos(e);
-
-  // If inline editing is active, clicking on canvas closes it
-  if (state.editingTextId) {
-    stopInlineEdit(true);
-    return;
-  }
-
-  // In multi-label mode, check which zone was clicked and switch if needed
-  if (state.multiLabel.enabled) {
-    const { zoneIndex } = getZoneRelativePos(pos.x, pos.y);
-    if (zoneIndex !== null && zoneIndex !== state.activeZone) {
-      setActiveZone(zoneIndex);
-    }
-  }
-
-  // Get element at click position for long-press handling
-  const clickedElement = getElementAtCanvasPoint(pos.x, pos.y);
-
-  // Start long-press timer for touch input
-  if (e.pointerType === 'touch') {
-    startLongPressTimer(clickedElement, pos);
-  }
-
-  // Continue with standard mouse-like handling
-  const selectedElements = getSelectedElements();
-  const isMultiSelect = state.selectedIds.length > 1;
-
-  // For multi-selection or groups, check group bounding box handles first
-  if (isMultiSelect || (selectedElements.length === 1 && selectedElements[0].groupId)) {
-    const rawBounds = getMultiElementBounds(selectedElements);
-    const bounds = selectedElements.length > 0
-      ? getBoundsWithCanvasPos(rawBounds, selectedElements[0].zone || 0)
-      : rawBounds;
-    if (bounds) {
-      const handle = getGroupHandleAtPoint(pos.x, pos.y, bounds, e.pointerType === 'touch');
-      if (handle) {
-        cancelLongPress();
-        saveHistory();
-        state.isDragging = true;
-        state.dragStartX = pos.x;
-        state.dragStartY = pos.y;
-        state.dragStartElements = selectedElements.map(el => ({ ...el }));
-        state.dragStartBounds = { ...rawBounds };
-
-        if (handle === HandleType.ROTATE) {
-          state.dragType = 'group-rotate';
-          const angle = Math.atan2(pos.y - bounds.cy, pos.x - bounds.cx);
-          state.dragStartAngle = (angle * 180) / Math.PI + 90;
-        } else {
-          state.dragType = 'group-resize';
-          state.dragHandle = handle;
-        }
-        return;
-      }
-    }
-  }
-
-  // Single element: check individual handles
-  if (state.selectedIds.length === 1) {
-    const selected = selectedElements[0];
-    if (selected) {
-      const adjustedElement = getElementWithCanvasPos(selected);
-      const handle = getHandleAtPoint(pos.x, pos.y, adjustedElement, e.pointerType === 'touch');
-      if (handle) {
-        cancelLongPress();
-        saveHistory();
-        state.isDragging = true;
-        state.dragStartX = pos.x;
-        state.dragStartY = pos.y;
-        state.dragStartElements = [{ ...selected }];
-
-        if (handle === HandleType.ROTATE) {
-          state.dragType = 'rotate';
-        } else {
-          state.dragType = 'resize';
-          state.dragHandle = handle;
-        }
-        return;
-      }
-    }
-  }
-
-  // Check if clicking on an element
-  if (clickedElement) {
-    // Shift+click toggles selection (not applicable to touch)
-    if (e.shiftKey) {
-      toggleElementSelection(clickedElement.id);
-    } else {
-      const alreadySelected = state.selectedIds.includes(clickedElement.id);
-      if (!alreadySelected) {
-        selectElement(clickedElement.id);
-      }
-    }
-
-    // Start move drag for all selected elements
-    const currentSelected = getSelectedElements();
-    saveHistory();
-    state.isDragging = true;
-    state.dragType = currentSelected.length > 1 ? 'group-move' : 'move';
-    state.dragStartX = pos.x;
-    state.dragStartY = pos.y;
-    state.dragStartElements = currentSelected.map(el => ({ ...el }));
-    state.dragStartBounds = getMultiElementBounds(currentSelected);
-    return;
-  }
-
-  // Clicked on empty area
-  if (state.multiLabel.enabled) {
-    const { zoneIndex } = getZoneRelativePos(pos.x, pos.y);
-    if (zoneIndex === null) {
-      deselect();
-      return;
-    }
-  }
-
-  deselect();
+  const pos = beginPress(e);
+  if (!pos) return;
+  const clicked = getElementAtCanvasPoint(pos.x, pos.y);
+  if (isTouch) startLongPressTimer(clicked, pos);
+  pressCanvas(pos, clicked, { isTouch, shiftKey: e.shiftKey });
 }
 
 /**
  * Handle canvas pointer move (unified touch/mouse)
  */
 function handleCanvasPointerMove(e) {
-  // Skip if touch events are handling this
-  if (state.pointer.usingTouch && e.pointerType === 'touch') {
-    return;
-  }
+  if (state.pointer.usingTouch && e.pointerType === 'touch') return;
 
   // Prevent default to stop iOS Safari from scrolling
-  if (e.pointerType === 'touch') {
-    e.preventDefault();
-  }
+  if (e.pointerType === 'touch') e.preventDefault();
 
-  const canvas = state.renderer.canvas;
-
-  // Update pointer position (raw for pinch)
   if (state.pointer.pointers.has(e.pointerId)) {
-    state.pointer.pointers.set(e.pointerId, {
-      clientX: e.clientX,
-      clientY: e.clientY,
-    });
+    state.pointer.pointers.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
   }
-
-  // Handle pinch gesture
   if (state.pointer.isPinching && state.pointer.pointers.size === 2) {
     handlePinchMove();
     return;
   }
 
-  // Use getCanvasPos for correct coordinates
   const pos = getCanvasPos(e);
-
-  // Check if long-press should be cancelled due to movement
-  if (state.pointer.longPressTimer && state.pointer.pointers.size === 1) {
-    const dx = pos.x - state.dragStartX;
-    const dy = pos.y - state.dragStartY;
-    if (Math.hypot(dx, dy) > TOUCH.LONG_PRESS_MOVE_TOLERANCE) {
-      cancelLongPress();
-    }
-  }
-
-  if (state.isDragging && state.dragStartElements) {
-    // Cancel long-press on any drag
-    cancelLongPress();
-
-    const dx = pos.x - state.dragStartX;
-    const dy = pos.y - state.dragStartY;
-
-    switch (state.dragType) {
-      case 'move': {
-        const el = state.dragStartElements[0];
-        let newX = el.x + dx;
-        let newY = el.y + dy;
-        const snapResult = detectAlignmentGuides(
-          { x: newX, y: newY, width: el.width, height: el.height },
-          [el.id]
-        );
-        newX += snapResult.snapX;
-        newY += snapResult.snapY;
-        modifyElement(el.id, { x: newX, y: newY });
-        state.alignmentGuides = snapResult.guides;
-        break;
-      }
-
-      case 'group-move': {
-        state.elements = moveElements(
-          state.elements,
-          state.dragStartElements.map(e => e.id),
-          dx, dy
-        );
-        const movedElements = getSelectedElements();
-        const groupBounds = getMultiElementBounds(movedElements);
-        if (groupBounds) {
-          const groupSnapResult = detectAlignmentGuides(
-            { x: groupBounds.x, y: groupBounds.y, width: groupBounds.width, height: groupBounds.height },
-            movedElements.map(e => e.id)
-          );
-          if (groupSnapResult.snapX !== 0 || groupSnapResult.snapY !== 0) {
-            state.elements = moveElements(
-              state.elements,
-              movedElements.map(e => e.id),
-              groupSnapResult.snapX, groupSnapResult.snapY
-            );
-          }
-          state.alignmentGuides = groupSnapResult.guides;
-        }
-        state.dragStartElements = getSelectedElements().map(e => ({ ...e }));
-        state.dragStartX = pos.x;
-        state.dragStartY = pos.y;
-        render();
-        break;
-      }
-
-      case 'resize': {
-        const resizeEl = state.dragStartElements[0];
-        const isLockedImage = resizeEl.type === 'image' && resizeEl.lockAspectRatio !== false;
-        const preserveAspect = isLockedImage ? !e.shiftKey : e.shiftKey;
-        const newBounds = calculateResize(resizeEl, state.dragHandle, dx, dy, preserveAspect);
-        modifyElement(resizeEl.id, constrainSize({ ...resizeEl, ...newBounds }));
-        break;
-      }
-
-      case 'group-resize': {
-        const { scaleX, scaleY } = calculateGroupResize(
-          state.dragStartBounds,
-          state.dragHandle,
-          dx, dy,
-          e.shiftKey
-        );
-
-        const isHorizontalSide = state.dragHandle === HandleType.E || state.dragHandle === HandleType.W;
-        const isVerticalSide = state.dragHandle === HandleType.N || state.dragHandle === HandleType.S;
-
-        const scaledElements = state.dragStartElements.map(origEl => {
-          const elCx = origEl.x + origEl.width / 2;
-          const elCy = origEl.y + origEl.height / 2;
-          const centerX = state.dragStartBounds.cx;
-          const centerY = state.dragStartBounds.cy;
-
-          const effectiveScaleX = isVerticalSide ? 1 : scaleX;
-          const effectiveScaleY = isHorizontalSide ? 1 : scaleY;
-
-          const newCx = centerX + (elCx - centerX) * effectiveScaleX;
-          const newCy = centerY + (elCy - centerY) * effectiveScaleY;
-
-          const newWidth = Math.max(origEl.width * effectiveScaleX, ELEMENT.MIN_WIDTH);
-          const newHeight = Math.max(origEl.height * effectiveScaleY, ELEMENT.MIN_HEIGHT);
-
-          return {
-            ...origEl,
-            x: newCx - newWidth / 2,
-            y: newCy - newHeight / 2,
-            width: newWidth,
-            height: newHeight,
-          };
-        });
-
-        state.elements = state.elements.map(el => {
-          const scaled = scaledElements.find(s => s.id === el.id);
-          return scaled || el;
-        });
-
-        state.dragStartElements.forEach(el => state.renderer.clearCache(el.id));
-        render();
-        break;
-      }
-
-      case 'rotate': {
-        const rotEl = state.dragStartElements[0];
-        const adjustedRotEl = getElementWithCanvasPos(rotEl);
-        let rotation = calculateRotation(adjustedRotEl, pos.x, pos.y);
-        if (!e.shiftKey) {
-          rotation = snapRotation(rotation);
-        }
-        modifyElement(rotEl.id, { rotation });
-        break;
-      }
-
-      case 'group-rotate': {
-        const adjustedBounds = getBoundsWithCanvasPos(state.dragStartBounds, state.dragStartElements[0]?.zone || 0);
-        const currentAngle = Math.atan2(pos.y - adjustedBounds.cy, pos.x - adjustedBounds.cx);
-        let angleDelta = ((currentAngle * 180) / Math.PI + 90) - state.dragStartAngle;
-        if (!e.shiftKey) {
-          angleDelta = snapRotation(angleDelta);
-        }
-        state.elements = rotateElements(
-          state.elements,
-          state.dragStartElements.map(e => e.id),
-          angleDelta,
-          { x: state.dragStartBounds.cx, y: state.dragStartBounds.cy }
-        );
-        state.dragStartAngle = (currentAngle * 180) / Math.PI + 90;
-        state.dragStartElements = getSelectedElements().map(e => ({ ...e }));
-        render();
-        break;
-      }
-    }
+  if (state.isDragging) {
+    dragTo(pos, e);
     return;
   }
 
   // Update cursor based on what's under pointer (only for mouse)
-  if (e.pointerType !== 'touch') {
-    const selectedElements = getSelectedElements();
-    const isMultiSelect = state.selectedIds.length > 1;
-
-    if (isMultiSelect || (selectedElements.length === 1 && selectedElements[0].groupId)) {
-      const rawBounds = getMultiElementBounds(selectedElements);
-      const bounds = selectedElements.length > 0
-        ? getBoundsWithCanvasPos(rawBounds, selectedElements[0].zone || 0)
-        : rawBounds;
-      if (bounds) {
-        const handle = getGroupHandleAtPoint(pos.x, pos.y, bounds, false);
-        if (handle) {
-          canvas.style.cursor = getCursorForHandle(handle, 0);
-          return;
-        }
-      }
-    }
-
-    if (state.selectedIds.length === 1) {
-      const selected = selectedElements[0];
-      if (selected) {
-        const adjustedElement = getElementWithCanvasPos(selected);
-        const handle = getHandleAtPoint(pos.x, pos.y, adjustedElement, false);
-        if (handle) {
-          canvas.style.cursor = getCursorForHandle(handle, selected.rotation);
-          return;
-        }
-      }
-    }
-
-    const hovered = getElementAtCanvasPoint(pos.x, pos.y);
-    canvas.style.cursor = hovered ? 'move' : 'crosshair';
+  if (e.pointerType === 'touch') return;
+  const { canvas } = state.renderer;
+  const grabbed = handleAt(pos, false);
+  if (grabbed) {
+    canvas.style.cursor = getCursorForHandle(grabbed.handle, grabbed.group ? 0 : getSelected().rotation);
+    return;
   }
+  const hovered = getElementAtCanvasPoint(pos.x, pos.y);
+  canvas.style.cursor = !hovered ? 'crosshair' : hovered.locked ? 'default' : 'move';
 }
 
 /**
  * Handle canvas pointer up (unified touch/mouse)
  */
 function handleCanvasPointerUp(e) {
-  // Skip if touch events are handling this
-  if (state.pointer.usingTouch && e.pointerType === 'touch') {
-    return;
-  }
+  if (state.pointer.usingTouch && e.pointerType === 'touch') return;
 
   const pos = getCanvasPos(e);
-
-  // Cancel long-press
   cancelLongPress();
-
-  // Remove this pointer
   state.pointer.pointers.delete(e.pointerId);
-
-  // End pinch if we go below 2 fingers
-  if (state.pointer.isPinching && state.pointer.pointers.size < 2) {
-    endPinchGesture();
-  }
+  if (state.pointer.isPinching && state.pointer.pointers.size < 2) endPinchGesture();
 
   // Check for double-tap on touch (for inline text editing)
-  if (e.pointerType === 'touch' && !state.isDragging) {
-    if (checkDoubleTap(pos)) {
-      const element = getElementAtCanvasPoint(pos.x, pos.y);
-      if (element && element.type === 'text') {
-        startInlineEdit(element.id);
-        return;
-      }
-    }
-  }
-
-  // Standard drag end handling
-  const wasDragging = state.isDragging;
-  state.isDragging = false;
-  state.dragType = null;
-  state.dragHandle = null;
-  state.dragStartElements = null;
-  state.dragStartBounds = null;
-  state.dragStartAngle = 0;
-
-  if (state.alignmentGuides.length > 0) {
-    state.alignmentGuides = [];
-    render();
-  }
-
-  if (wasDragging) {
-    autoCloneIfEnabled();
-    render();
+  if (!endDrag() && e.pointerType === 'touch' && checkDoubleTap(pos)) {
+    const element = getElementAtCanvasPoint(pos.x, pos.y);
+    if (element?.type === 'text') startInlineEdit(element.id);
   }
 }
 
@@ -5127,42 +5432,13 @@ function handleCanvasPointerUp(e) {
 function handleCanvasPointerCancel(e) {
   cancelLongPress();
   state.pointer.pointers.delete(e.pointerId);
-
-  if (state.pointer.isPinching && state.pointer.pointers.size < 2) {
-    endPinchGesture();
-  }
-
-  // Reset drag state
-  state.isDragging = false;
-  state.dragType = null;
-  state.dragHandle = null;
-  state.dragStartElements = null;
-  state.dragStartBounds = null;
-  state.dragStartAngle = 0;
-
-  if (state.alignmentGuides.length > 0) {
-    state.alignmentGuides = [];
-    render();
-  }
+  if (state.pointer.isPinching && state.pointer.pointers.size < 2) endPinchGesture();
+  endDrag();
 }
 
 // =============================================================================
 // TOUCH EVENT HANDLERS (iOS Safari fallback)
 // =============================================================================
-
-/**
- * Convert touch to pointer-like event for iOS Safari
- */
-function touchToPointerEvent(touch, type) {
-  return {
-    pointerId: touch.identifier,
-    pointerType: 'touch',
-    clientX: touch.clientX,
-    clientY: touch.clientY,
-    preventDefault: () => {},
-    shiftKey: false,
-  };
-}
 
 /**
  * Handle touch start (iOS Safari fallback)
@@ -5173,136 +5449,22 @@ function handleCanvasTouchStart(e) {
   // Mark that we're using touch events (prevents pointer event double-handling)
   state.pointer.usingTouch = true;
 
-  // Process all changed touches - store raw positions for pinch calculation
+  // Store raw positions for pinch calculation
   for (const touch of e.changedTouches) {
-    state.pointer.pointers.set(touch.identifier, {
-      clientX: touch.clientX,
-      clientY: touch.clientY,
-    });
+    state.pointer.pointers.set(touch.identifier, { clientX: touch.clientX, clientY: touch.clientY });
   }
-
-  // Check for pinch gesture (two fingers)
   if (e.touches.length === 2) {
     cancelLongPress();
     startPinchGesture();
     return;
   }
+  if (e.touches.length > 2) return;
 
-  if (e.touches.length > 2) {
-    return;
-  }
-
-  // Single touch - use getCanvasPos for correct coordinate calculation
-  const touch = e.touches[0];
-  const pos = getCanvasPos(touch);
-
-  // If inline editing is active, clicking on canvas closes it
-  if (state.editingTextId) {
-    stopInlineEdit(true);
-    return;
-  }
-
-  // In multi-label mode, check which zone was clicked
-  if (state.multiLabel.enabled) {
-    const { zoneIndex } = getZoneRelativePos(pos.x, pos.y);
-    if (zoneIndex !== null && zoneIndex !== state.activeZone) {
-      setActiveZone(zoneIndex);
-    }
-  }
-
-  const clickedElement = getElementAtCanvasPoint(pos.x, pos.y);
-
-  // Start long-press timer only if touching an element
-  if (clickedElement) {
-    startLongPressTimer(clickedElement, pos);
-  }
-
-  const selectedElements = getSelectedElements();
-  const isMultiSelect = state.selectedIds.length > 1;
-
-  // Check group handles
-  if (isMultiSelect || (selectedElements.length === 1 && selectedElements[0].groupId)) {
-    const rawBounds = getMultiElementBounds(selectedElements);
-    const bounds = selectedElements.length > 0
-      ? getBoundsWithCanvasPos(rawBounds, selectedElements[0].zone || 0)
-      : rawBounds;
-    if (bounds) {
-      const handle = getGroupHandleAtPoint(pos.x, pos.y, bounds, true);
-      if (handle) {
-        cancelLongPress();
-        saveHistory();
-        state.isDragging = true;
-        state.dragStartX = pos.x;
-        state.dragStartY = pos.y;
-        state.dragStartElements = selectedElements.map(el => ({ ...el }));
-        state.dragStartBounds = { ...rawBounds };
-
-        if (handle === HandleType.ROTATE) {
-          state.dragType = 'group-rotate';
-          const angle = Math.atan2(pos.y - bounds.cy, pos.x - bounds.cx);
-          state.dragStartAngle = (angle * 180) / Math.PI + 90;
-        } else {
-          state.dragType = 'group-resize';
-          state.dragHandle = handle;
-        }
-        return;
-      }
-    }
-  }
-
-  // Single element handles
-  if (state.selectedIds.length === 1) {
-    const selected = selectedElements[0];
-    if (selected) {
-      const adjustedElement = getElementWithCanvasPos(selected);
-      const handle = getHandleAtPoint(pos.x, pos.y, adjustedElement, true);
-      if (handle) {
-        cancelLongPress();
-        saveHistory();
-        state.isDragging = true;
-        state.dragStartX = pos.x;
-        state.dragStartY = pos.y;
-        state.dragStartElements = [{ ...selected }];
-
-        if (handle === HandleType.ROTATE) {
-          state.dragType = 'rotate';
-        } else {
-          state.dragType = 'resize';
-          state.dragHandle = handle;
-        }
-        return;
-      }
-    }
-  }
-
-  // Check if touching an element
-  if (clickedElement) {
-    const alreadySelected = state.selectedIds.includes(clickedElement.id);
-    if (!alreadySelected) {
-      selectElement(clickedElement.id);
-    }
-
-    const currentSelected = getSelectedElements();
-    saveHistory();
-    state.isDragging = true;
-    state.dragType = currentSelected.length > 1 ? 'group-move' : 'move';
-    state.dragStartX = pos.x;
-    state.dragStartY = pos.y;
-    state.dragStartElements = currentSelected.map(el => ({ ...el }));
-    state.dragStartBounds = getMultiElementBounds(currentSelected);
-    return;
-  }
-
-  // Touched empty area
-  if (state.multiLabel.enabled) {
-    const { zoneIndex } = getZoneRelativePos(pos.x, pos.y);
-    if (zoneIndex === null) {
-      deselect();
-      return;
-    }
-  }
-
-  deselect();
+  const pos = beginPress(e.touches[0]);
+  if (!pos) return;
+  const clicked = getElementAtCanvasPoint(pos.x, pos.y);
+  if (clicked) startLongPressTimer(clicked, pos);
+  pressCanvas(pos, clicked, { isTouch: true, shiftKey: false });
 }
 
 /**
@@ -5311,164 +5473,15 @@ function handleCanvasTouchStart(e) {
 function handleCanvasTouchMove(e) {
   e.preventDefault();
 
-  // Update all touch positions (raw for pinch calculation)
   for (const touch of e.touches) {
-    state.pointer.pointers.set(touch.identifier, {
-      clientX: touch.clientX,
-      clientY: touch.clientY,
-    });
+    state.pointer.pointers.set(touch.identifier, { clientX: touch.clientX, clientY: touch.clientY });
   }
-
-  // Handle pinch
   if (state.pointer.isPinching && e.touches.length === 2) {
     handlePinchMove();
     return;
   }
-
-  // Cancel long-press if moved
-  if (state.pointer.longPressTimer && e.touches.length === 1) {
-    const touch = e.touches[0];
-    const pos = getCanvasPos(touch);
-    const dx = pos.x - state.dragStartX;
-    const dy = pos.y - state.dragStartY;
-    if (Math.hypot(dx, dy) > TOUCH.LONG_PRESS_MOVE_TOLERANCE) {
-      cancelLongPress();
-    }
-  }
-
-  if (!state.isDragging || !state.dragStartElements || e.touches.length !== 1) {
-    return;
-  }
-
-  const touch = e.touches[0];
-  const pos = getCanvasPos(touch);
-
-  const dx = pos.x - state.dragStartX;
-  const dy = pos.y - state.dragStartY;
-
-  switch (state.dragType) {
-    case 'move': {
-      const el = state.dragStartElements[0];
-      let newX = el.x + dx;
-      let newY = el.y + dy;
-      const snapResult = detectAlignmentGuides(
-        { x: newX, y: newY, width: el.width, height: el.height },
-        [el.id]
-      );
-      newX += snapResult.snapX;
-      newY += snapResult.snapY;
-      modifyElement(el.id, { x: newX, y: newY });
-      state.alignmentGuides = snapResult.guides;
-      break;
-    }
-
-    case 'group-move': {
-      state.elements = moveElements(
-        state.elements,
-        state.dragStartElements.map(e => e.id),
-        dx, dy
-      );
-      const movedElements = getSelectedElements();
-      const groupBounds = getMultiElementBounds(movedElements);
-      if (groupBounds) {
-        const groupSnapResult = detectAlignmentGuides(
-          { x: groupBounds.x, y: groupBounds.y, width: groupBounds.width, height: groupBounds.height },
-          movedElements.map(e => e.id)
-        );
-        if (groupSnapResult.snapX !== 0 || groupSnapResult.snapY !== 0) {
-          state.elements = moveElements(
-            state.elements,
-            movedElements.map(e => e.id),
-            groupSnapResult.snapX, groupSnapResult.snapY
-          );
-        }
-        state.alignmentGuides = groupSnapResult.guides;
-      }
-      state.dragStartElements = getSelectedElements().map(e => ({ ...e }));
-      state.dragStartX = pos.x;
-      state.dragStartY = pos.y;
-      render();
-      break;
-    }
-
-    case 'resize': {
-      const resizeEl = state.dragStartElements[0];
-      const isLockedImage = resizeEl.type === 'image' && resizeEl.lockAspectRatio !== false;
-      const newBounds = calculateResize(resizeEl, state.dragHandle, dx, dy, isLockedImage);
-      modifyElement(resizeEl.id, constrainSize({ ...resizeEl, ...newBounds }));
-      break;
-    }
-
-    case 'group-resize': {
-      const { scaleX, scaleY } = calculateGroupResize(
-        state.dragStartBounds,
-        state.dragHandle,
-        dx, dy,
-        false
-      );
-
-      const isHorizontalSide = state.dragHandle === HandleType.E || state.dragHandle === HandleType.W;
-      const isVerticalSide = state.dragHandle === HandleType.N || state.dragHandle === HandleType.S;
-
-      const scaledElements = state.dragStartElements.map(origEl => {
-        const elCx = origEl.x + origEl.width / 2;
-        const elCy = origEl.y + origEl.height / 2;
-        const centerX = state.dragStartBounds.cx;
-        const centerY = state.dragStartBounds.cy;
-
-        const effectiveScaleX = isVerticalSide ? 1 : scaleX;
-        const effectiveScaleY = isHorizontalSide ? 1 : scaleY;
-
-        const newCx = centerX + (elCx - centerX) * effectiveScaleX;
-        const newCy = centerY + (elCy - centerY) * effectiveScaleY;
-
-        const newWidth = Math.max(origEl.width * effectiveScaleX, ELEMENT.MIN_WIDTH);
-        const newHeight = Math.max(origEl.height * effectiveScaleY, ELEMENT.MIN_HEIGHT);
-
-        return {
-          ...origEl,
-          x: newCx - newWidth / 2,
-          y: newCy - newHeight / 2,
-          width: newWidth,
-          height: newHeight,
-        };
-      });
-
-      state.elements = state.elements.map(el => {
-        const scaled = scaledElements.find(s => s.id === el.id);
-        return scaled || el;
-      });
-
-      state.dragStartElements.forEach(el => state.renderer.clearCache(el.id));
-      render();
-      break;
-    }
-
-    case 'rotate': {
-      const rotEl = state.dragStartElements[0];
-      const adjustedRotEl = getElementWithCanvasPos(rotEl);
-      let rotation = calculateRotation(adjustedRotEl, pos.x, pos.y);
-      rotation = snapRotation(rotation);
-      modifyElement(rotEl.id, { rotation });
-      break;
-    }
-
-    case 'group-rotate': {
-      const adjustedBounds = getBoundsWithCanvasPos(state.dragStartBounds, state.dragStartElements[0]?.zone || 0);
-      const currentAngle = Math.atan2(pos.y - adjustedBounds.cy, pos.x - adjustedBounds.cx);
-      let angleDelta = ((currentAngle * 180) / Math.PI + 90) - state.dragStartAngle;
-      angleDelta = snapRotation(angleDelta);
-      state.elements = rotateElements(
-        state.elements,
-        state.dragStartElements.map(e => e.id),
-        angleDelta,
-        { x: state.dragStartBounds.cx, y: state.dragStartBounds.cy }
-      );
-      state.dragStartAngle = (currentAngle * 180) / Math.PI + 90;
-      state.dragStartElements = getSelectedElements().map(e => ({ ...e }));
-      render();
-      break;
-    }
+  if (state.isDragging && e.touches.length === 1) {
+    dragTo(getCanvasPos(e.touches[0]), { shiftKey: false, altKey: false });
   }
 }
 
@@ -5478,68 +5491,20 @@ function handleCanvasTouchMove(e) {
 function handleCanvasTouchEnd(e) {
   e.preventDefault();
 
-  // Get position from changed touches before cleanup
-  let pos = { x: 0, y: 0 };
-  if (e.changedTouches.length > 0) {
-    pos = getCanvasPos(e.changedTouches[0]);
-  }
-
+  const pos = e.changedTouches.length > 0 ? getCanvasPos(e.changedTouches[0]) : { x: 0, y: 0 };
   cancelLongPress();
+  for (const touch of e.changedTouches) state.pointer.pointers.delete(touch.identifier);
+  if (state.pointer.isPinching && e.touches.length < 2) endPinchGesture();
 
-  // Remove ended touches
-  for (const touch of e.changedTouches) {
-    state.pointer.pointers.delete(touch.identifier);
-  }
-
-  // End pinch if needed
-  if (state.pointer.isPinching && e.touches.length < 2) {
-    endPinchGesture();
-  }
-
-  // Standard drag end - but first check if user actually moved or just tapped
-  const wasDragging = state.isDragging;
-  const actuallyMoved = wasDragging && state.dragStartX !== undefined &&
-    (Math.abs(pos.x - state.dragStartX) > 5 || Math.abs(pos.y - state.dragStartY) > 5);
-
-  // Check for double-tap (only if didn't actually drag/move)
-  if (!actuallyMoved && e.touches.length === 0) {
-    if (checkDoubleTap(pos)) {
-      const element = getElementAtCanvasPoint(pos.x, pos.y);
-      if (element) {
-        // On mobile, open properties panel for any element type
-        if (state.mobile.isMobile) {
-          selectElement(element.id);
-          openMobileProps();
-          // Reset drag state
-          state.isDragging = false;
-          state.dragType = null;
-          state.dragHandle = null;
-          state.dragStartElements = null;
-          return;
-        }
-        // On desktop, only inline edit for text
-        if (element.type === 'text') {
-          startInlineEdit(element.id);
-          return;
-        }
-      }
-    }
-  }
-  state.isDragging = false;
-  state.dragType = null;
-  state.dragHandle = null;
-  state.dragStartElements = null;
-  state.dragStartBounds = null;
-  state.dragStartAngle = 0;
-
-  if (state.alignmentGuides.length > 0) {
-    state.alignmentGuides = [];
-    render();
-  }
-
-  if (wasDragging) {
-    autoCloneIfEnabled();
-    render();
+  if (endDrag() || e.touches.length > 0 || !checkDoubleTap(pos)) return;
+  const element = getElementAtCanvasPoint(pos.x, pos.y);
+  if (!element) return;
+  if (state.mobile.isMobile) {
+    // On mobile, open properties panel for any element type
+    selectElement(element.id);
+    openMobileProps();
+  } else if (element.type === 'text') {
+    startInlineEdit(element.id);
   }
 }
 
@@ -5549,27 +5514,39 @@ function handleCanvasTouchEnd(e) {
 function handleCanvasTouchCancel(e) {
   e.preventDefault();
   cancelLongPress();
+  for (const touch of e.changedTouches) state.pointer.pointers.delete(touch.identifier);
+  if (state.pointer.isPinching) endPinchGesture();
+  endDrag();
+}
 
-  // Clear all touches
-  for (const touch of e.changedTouches) {
-    state.pointer.pointers.delete(touch.identifier);
-  }
+/** Centre a new element on the label, on whole dots */
+function centred(width, height) {
+  const area = labelArea();
+  return { x: Math.round((area.width - width) / 2), y: Math.round((area.height - height) / 2), width, height };
+}
 
-  if (state.pointer.isPinching) {
-    endPinchGesture();
-  }
+/** Space inside the margin */
+const roomForNew = () => safeArea(labelArea(), marginDots(), isRoundLabel());
 
-  state.isDragging = false;
-  state.dragType = null;
-  state.dragHandle = null;
-  state.dragStartElements = null;
-  state.dragStartBounds = null;
-  state.dragStartAngle = 0;
+/** Put a new element on the label and select it */
+function placeNewElement(element, status) {
+  avoidExactOverlap(element);
+  state.elements.push(element);
+  autoCloneIfEnabled();
+  selectElement(element.id);
+  setStatus(status);
+}
 
-  if (state.alignmentGuides.length > 0) {
-    state.alignmentGuides = [];
-    render();
-  }
+const NEW_LETTER_MM = 3;
+const NEW_BARCODE_MM = 8;
+
+/** Make a text box just big enough for its text, up to the margin */
+function hugText(el) {
+  const room = roomForNew();
+  const oneLine = state.renderer.measureTextBox({ ...el, noWrap: true });
+  const width = Math.min(room.width, Math.ceil(oneLine.width) + 1);
+  const { height } = state.renderer.measureTextBox({ ...el, width });
+  return { width, height: Math.min(room.height, Math.ceil(height) + 1) };
 }
 
 /**
@@ -5577,36 +5554,51 @@ function handleCanvasTouchCancel(e) {
  */
 function addTextElement() {
   saveHistory();
-  const dims = state.renderer.getSingleLabelDimensions();
-  const element = createTextElement('New Text', {
-    x: dims.width / 2 - 75,
-    y: dims.height / 2 - 20,
-    width: 150,
-    height: 40,
-    zone: state.activeZone,
-  });
-  avoidExactOverlap(element);
-  state.elements.push(element);
-  autoCloneIfEnabled();
-  selectElement(element.id);
-  setStatus('Text added');
+  const element = createTextElement('New Text', { zone: state.activeZone });
+  // A label lower than the usual letters gets smaller ones
+  const mm = Math.min(NEW_LETTER_MM, Math.max(0.5, (roomForNew().height * 0.7) / DOTS_PER_MM));
+  Object.assign(element, letterChanges(element, mm), { typed: { letter: mm } });
+  Object.assign(element, centred(...Object.values(hugText(element))));
+  placeNewElement(element, 'Text added');
 
-  // Start inline editing immediately so user can type
-  setTimeout(() => startInlineEdit(element.id), 50);
+  // Start inline editing immediately so user can type; the box grows along
+  setTimeout(() => {
+    startInlineEdit(element.id);
+    state.growingTextId = element.id;
+  }, 50);
+}
+
+/** While a new text is first typed, keep its box around the text */
+function growNewTextBox() {
+  const el = state.elements.find((item) => item.id === state.growingTextId);
+  if (!el || el.id !== state.editingTextId || !el.text) return;
+  const { width, height } = hugText(el);
+  const area = labelArea();
+  const inside = (centre, size, max) => {
+    const edge = Math.min(marginDots(), Math.max(0, Math.floor((max - size) / 2)));
+    return Math.max(edge, Math.min(max - edge - size, Math.round(centre - size / 2)));
+  };
+  applyChanges(new Map([[el.id, {
+    width, height,
+    x: inside(el.x + el.width / 2, width, area.width),
+    y: inside(el.y + el.height / 2, height, area.height),
+  }]]));
+  positionInlineEditor(el);
 }
 
 /**
  * A new element dropped exactly on top of an existing one is invisible as
- * "new": nudge it +16/+16 dots (clamped to the label) until it sits apart.
+ * "new": nudge it 2 mm right and down (staying inside the margin) until it
+ * sits apart.
  * @param {object} element - mutated in place
  */
 function avoidExactOverlap(element) {
-  const dims = state.renderer.getSingleLabelDimensions();
+  const area = labelArea();
   const zone = element.zone ?? 0;
   const taken = (x, y) => state.elements.some(el =>
     (el.zone ?? 0) === zone && Math.round(el.x) === Math.round(x) && Math.round(el.y) === Math.round(y));
-  const maxX = Math.max(0, dims.width - element.width);
-  const maxY = Math.max(0, dims.height - element.height);
+  const maxX = Math.max(element.x, area.width - marginDots() - element.width);
+  const maxY = Math.max(element.y, area.height - marginDots() - element.height);
   for (let i = 0; i < 12 && taken(element.x, element.y); i++) {
     const nx = Math.min(maxX, element.x + 16);
     const ny = Math.min(maxY, element.y + 16);
@@ -5633,32 +5625,20 @@ async function addImageElement(file) {
       ? await state.renderer.loadPDFFile(file)
       : await state.renderer.loadImageFile(file);
 
-    // Use native size if it fits, otherwise scale down to fit
-    const dims = state.renderer.getSingleLabelDimensions();
-    const maxWidth = dims.width * 0.95;   // Leave small margin
-    const maxHeight = dims.height * 0.95;
-
-    // Only scale down if needed (scale <= 1), never scale up
-    const scale = Math.min(maxWidth / width, maxHeight / height, 1);
-    const scaledW = width * scale;
-    const scaledH = height * scale;
-
+    // Native size if it fits inside the margin, otherwise scaled down to fit
+    const room = roomForNew();
+    const scale = Math.min(room.width / width, room.height / height, 1);
     const element = createImageElement(dataUrl, {
-      x: (dims.width - scaledW) / 2,
-      y: (dims.height - scaledH) / 2,
-      width: scaledW,
-      height: scaledH,
+      ...centred(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale))),
       naturalWidth: width,
       naturalHeight: height,
       zone: state.activeZone,
     });
 
     saveHistory();
-    avoidExactOverlap(element);
-    state.elements.push(element);
-    autoCloneIfEnabled();
-    selectElement(element.id);
-    setStatus(scale < 1 ? `Image scaled to ${Math.round(scale * 100)}%` : (isPDF ? 'PDF imported as image' : 'Image added'));
+    placeNewElement(element, scale < 1
+      ? `Image scaled to ${Math.round(scale * 100)}%`
+      : (isPDF ? 'PDF imported as image' : 'Image added'));
   } catch (e) {
     logError(e, 'addImageElement');
     showToast(file.type === 'application/pdf'
@@ -5672,19 +5652,13 @@ async function addImageElement(file) {
  */
 function addBarcodeElement() {
   saveHistory();
-  const dims = state.renderer.getSingleLabelDimensions();
-  const element = createBarcodeElement('123456789012', {
-    x: dims.width / 2 - 90,
-    y: dims.height / 2 - 40,
-    width: 180,
-    height: 80,
-    zone: state.activeZone,
-  });
-  avoidExactOverlap(element);
-  state.elements.push(element);
-  autoCloneIfEnabled();
-  selectElement(element.id);
-  setStatus('Barcode added');
+  const room = roomForNew();
+  const element = createBarcodeElement('123456789012', { zone: state.activeZone });
+  // Bars two dots wide scan well; one dot is the least that prints
+  const { unit } = codeGeometry(element);
+  const width = [2, 1].map((dots) => dots * unit).find((w) => w <= room.width) || room.width;
+  Object.assign(element, centred(width, Math.min(room.height, toDots(NEW_BARCODE_MM))));
+  placeNewElement(element, 'Barcode added');
 }
 
 /**
@@ -5692,23 +5666,17 @@ function addBarcodeElement() {
  */
 function addQRElement() {
   saveHistory();
-  const dims = state.renderer.getSingleLabelDimensions();
-  // Half the short side, but at least 12 mm (96 dots) so phones can read it,
-  // and never more than the short side minus 1 mm (8 dots)
-  const short = Math.min(dims.width, dims.height);
-  const size = Math.max(16, Math.min(short - 8, Math.max(Math.round(short * 0.5), 96)));
-  const element = createQRElement('https://example.com', {
-    x: (dims.width - size) / 2,
-    y: (dims.height - size) / 2,
-    width: size,
-    height: size,
-    zone: state.activeZone,
-  });
-  avoidExactOverlap(element);
-  state.elements.push(element);
-  autoCloneIfEnabled();
-  selectElement(element.id);
-  setStatus('QR code added');
+  const area = labelArea();
+  const room = roomForNew();
+  const element = createQRElement('https://example.com', { zone: state.activeZone });
+  // The largest sharp size whose black part is inside the margin
+  const { unit, ink } = codeGeometry(element);
+  const perModule = Math.max(1, Math.min(
+    Math.floor(Math.min(room.width, room.height) / ink),
+    Math.floor(Math.min(area.width, area.height) / unit),
+  ));
+  Object.assign(element, centred(perModule * unit, perModule * unit));
+  placeNewElement(element, 'QR code added');
 }
 
 /**
@@ -5716,22 +5684,16 @@ function addQRElement() {
  */
 function addShapeElement(shapeType = 'rectangle') {
   saveHistory();
-  const dims = state.renderer.getSingleLabelDimensions();
-  const width = shapeType === 'line' ? 100 : 80;
-  const height = shapeType === 'line' ? 4 : 60;
+  const room = roomForNew();
+  const isLine = shapeType === 'line';
+  const thickness = 4; // 0.5 mm
   const element = createShapeElement(shapeType, {
-    x: dims.width / 2 - width / 2,
-    y: dims.height / 2 - height / 2,
-    width: width,
-    height: height,
-    strokeWidth: shapeType === 'line' ? 3 : 2,
+    ...centred(Math.min(room.width, isLine ? 96 : 80), isLine ? thickness : Math.min(room.height, 56)),
+    strokeWidth: isLine ? thickness : 2,
     zone: state.activeZone,
   });
-  avoidExactOverlap(element);
-  state.elements.push(element);
-  autoCloneIfEnabled();
-  selectElement(element.id);
-  setStatus(`${shapeType.charAt(0).toUpperCase() + shapeType.slice(1)} added`);
+  element.exactSize = true;
+  placeNewElement(element, `${shapeType.charAt(0).toUpperCase() + shapeType.slice(1)} added`);
 }
 
 /**
@@ -6110,11 +6072,34 @@ async function ensureConnected() {
   return !!state.transport?.isConnected();
 }
 
+/** Render elements in the form the connected printer needs */
+function rasterForPrinter(elements) {
+  const { printerModel } = state.printSettings;
+  const deviceName = state.transport.getDeviceName?.() || '';
+  // Force threshold mode for TSPL printers (shipping labels need crisp barcodes)
+  // Auto-detection can incorrectly choose dithering due to anti-aliased edges
+  let ditherMode = getDitherMode(elements);
+  if (ditherMode === 'auto' && isTSPLPrinter(deviceName, printerModel)) {
+    ditherMode = 'threshold';
+    console.log('TSPL printer: forcing threshold mode for crisp barcodes');
+  }
+  // Rotated printers like the D-series and P12 use the raw format
+  if (isRotatedPrinter(deviceName, printerModel)) return state.renderer.getRasterDataRaw(elements, ditherMode);
+  return state.renderer.getRasterData(
+    elements,
+    getPrinterWidthBytes(deviceName, printerModel),
+    getPrinterDpi(deviceName, printerModel),
+    ditherMode,
+    getPrinterAlignment(deviceName, printerModel),
+  );
+}
+
 /**
  * Handle print button click
  */
 async function handlePrint() {
   if (!tryBeginPrint()) return;
+  rememberCustomSize();
 
   const btn = $('#print-btn');
   const { density, copies, feed, printerModel } = state.printSettings;
@@ -6138,21 +6123,8 @@ async function handlePrint() {
     // Evaluate instant expressions (date/time, etc.)
     const elementsToRender = evaluateExpressions(elements);
 
-    // Render to raster (use raw format for rotated printers like D-series and P12)
     const deviceName = state.transport.getDeviceName?.() || '';
-    const printerWidth = getPrinterWidthBytes(deviceName, printerModel);
-    const printerDpi = getPrinterDpi(deviceName, printerModel);
-    const printerAlignment = getPrinterAlignment(deviceName, printerModel);
-    // Force threshold mode for TSPL printers (shipping labels need crisp barcodes)
-    // Auto-detection can incorrectly choose dithering due to anti-aliased edges
-    let ditherMode = getDitherMode(elementsToRender);
-    if (ditherMode === 'auto' && isTSPLPrinter(deviceName, printerModel)) {
-      ditherMode = 'threshold';
-      console.log('TSPL printer: forcing threshold mode for crisp barcodes');
-    }
-    const rasterData = isRotatedPrinter(deviceName, printerModel)
-      ? state.renderer.getRasterDataRaw(elementsToRender, ditherMode)
-      : state.renderer.getRasterData(elementsToRender, printerWidth, printerDpi, ditherMode, printerAlignment);
+    const rasterData = rasterForPrinter(elementsToRender);
 
     // Print multiple copies if requested
     for (let copy = 1; copy <= copies; copy++) {
@@ -6902,6 +6874,7 @@ function applyDesignData(design, name) {
   }
 
   state.renderer.clearCache();
+  refreshLetterHeights();
   resetHistory();
   updatePrintSize();
   updateToolbarState();
@@ -7033,7 +7006,11 @@ function handleKeyDown(e) {
   if (hasSelection && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
     if (document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
       e.preventDefault();
-      const step = e.shiftKey ? 10 : 1;
+      if (selectedElements.some((el) => el.locked)) {
+        setStatus('Locked. Unlock it to move it.');
+        return;
+      }
+      const step = stepDots(e);
       let dx = 0, dy = 0;
       switch (e.key) {
         case 'ArrowUp': dy = -step; break;
@@ -7041,9 +7018,9 @@ function handleKeyDown(e) {
         case 'ArrowLeft': dx = -step; break;
         case 'ArrowRight': dx = step; break;
       }
-      state.elements = moveElements(state.elements, state.selectedIds, dx, dy);
-      autoCloneIfEnabled();
-      render();
+      saveStepHistory('nudge');
+      applyChanges(new Map(selectedElements.map((el) => [el.id, { x: el.x + dx, y: el.y + dy }])));
+      showReadout({ linger: 1500 });
     }
   }
 
@@ -7133,15 +7110,22 @@ function alignSelection(dir) {
     // Element coordinates are zone-relative in multi-label mode
     const zone = state.multiLabel.enabled ? state.renderer.multiLabel.zones[selected[0].zone || 0] : null;
     const dims = state.renderer.getDimensions();
-    ref = zone
-      ? { x: 0, y: 0, width: zone.width, height: zone.height }
-      : { x: 0, y: 0, width: dims.width, height: dims.height };
+    const { width, height } = zone || dims;
+    // Keep the safe margin, unless the label is too small to have one
+    const margin = Math.min(marginDots(), width / 2, height / 2);
+    ref = { x: margin, y: margin, width: width - 2 * margin, height: height - 2 * margin };
   } else {
     ref = getMultiElementBounds(selected);
   }
 
+  if (selected.every((el) => el.locked)) {
+    setStatus('Locked. Unlock it to move it.');
+    return;
+  }
+
   const moves = [];
   for (const { els, b } of unitBounds) {
+    if (els.some((el) => el.locked)) continue;
     let dx = 0, dy = 0;
     switch (dir) {
       case 'left': dx = ref.x - b.x; break;
@@ -7753,6 +7737,46 @@ function closeMobileProps() {
   state.mobile.propsOpen = false;
 }
 
+/** A mm field with − and + buttons for the phone sheet */
+function mobileStepper(key, label, step = 0.5) {
+  const button = (by, sign, word) =>
+    `<button type="button" data-mm-step="${by * DOTS_PER_MM}" data-mm-for="${key}" aria-label="${label}: ${word}">${sign}</button>`;
+  return `
+    <div class="flex-1 min-w-0">
+      <div class="prop-label">${label}</div>
+      <div class="mm-stepper">
+        ${button(-step, '−', 'less')}
+        <input type="text" inputmode="decimal" autocomplete="off" data-mm="${key}" aria-label="${label} in mm">
+        ${button(step, '+', 'more')}
+      </div>
+    </div>`;
+}
+
+/** Size, edge distances and lock for the phone sheet. Null for several elements. */
+function mobileSizeSection(selected) {
+  const row = (...fields) => `<div class="prop-group"><div class="prop-row">${fields.join('')}</div></div>`;
+  return `
+    <div class="mobile-sizes">
+      <div class="flex items-center justify-between mb-3">
+        <div class="section-title">Size and distance to edges, in mm</div>
+        <button type="button" class="btn btn-outline" data-lock-toggle aria-pressed="false">
+          <svg class="w-4 h-4" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+          <span class="btn-label">Lock</span>
+        </button>
+      </div>
+      ${row(mobileStepper('width', 'Width'), mobileStepper('height', 'Height'))}
+      ${row(mobileStepper('left', 'Left'), mobileStepper('right', 'Right'))}
+      ${row(mobileStepper('top', 'Top'), mobileStepper('bottom', 'Bottom'))}
+      ${selected ? '' : row(mobileStepper('gapX', 'Gap across'), mobileStepper('gapY', 'Gap down'))}
+      <div data-size-notes></div>
+      ${selected ? `
+      <div class="prop-group">
+        <label for="mobile-prop-rotation" class="prop-label block">Rotation, in degrees</label>
+        <input type="number" id="mobile-prop-rotation" class="prop-input" value="${Math.round(selected.rotation || 0)}" min="0" max="360">
+      </div>` : ''}
+    </div>`;
+}
+
 /**
  * Populate mobile properties panel based on selected element
  */
@@ -7763,8 +7787,12 @@ function populateMobileProps() {
 
   const selected = getSelected();
   if (!selected) {
-    content.innerHTML = '<p class="text-gray-500 text-center py-4">No element selected</p>';
-    title.textContent = 'Properties';
+    const several = state.selectedIds.length > 1;
+    content.innerHTML = several
+      ? `<div class="space-y-4">${mobileSizeSection(null)}</div>`
+      : '<p class="text-gray-500 text-center py-4">No element selected</p>';
+    title.textContent = several ? `${state.selectedIds.length} elements` : 'Properties';
+    syncSizePanel();
     return;
   }
 
@@ -7846,11 +7874,10 @@ function populateMobileProps() {
             <button id="mobile-add-system-fonts-btn" class="w-full mt-1 py-1 text-xs text-blue-600 hover:text-blue-800 hover:bg-blue-50 rounded">+ Add System Fonts</button>
             ` : ''}
           </div>
-          <div class="w-20">
-            <div class="prop-label">Size</div>
-            <input type="number" id="mobile-prop-fontSize" class="prop-input" value="${selected.fontSize || 24}" min="8" max="200">
-          </div>
         </div>
+      </div>
+      <div class="prop-group">
+        <div class="prop-row">${mobileStepper('letter', 'Letter height, mm')}</div>
       </div>
       <div class="prop-group">
         <div class="prop-label">Horizontal Align</div>
@@ -7954,10 +7981,7 @@ function populateMobileProps() {
       <div class="prop-group ${selected.showText === false ? 'hidden' : ''}" id="mobile-barcode-text-options">
         <div class="prop-label">Text Style</div>
         <div class="flex items-center gap-3">
-          <div class="flex items-center gap-2">
-            <label class="text-sm text-gray-600">Size:</label>
-            <input type="number" id="mobile-prop-textFontSize" class="w-16 px-2 py-1.5 text-sm border border-gray-200 rounded" value="${selected.textFontSize || 12}">
-          </div>
+          ${mobileStepper('codeText', 'Letter height, mm', 0.25)}
           <label class="flex items-center gap-2">
             <input type="checkbox" id="mobile-prop-textBold" class="w-5 h-5" ${selected.textBold ? 'checked' : ''}>
             <span class="text-sm font-bold">B</span>
@@ -8070,13 +8094,11 @@ function populateMobileProps() {
         </div>
       </div>
       <div class="prop-group">
-        <div class="prop-label">Stroke Width</div>
-        <input type="number" id="mobile-prop-strokeWidth" class="prop-input" value="${selected.strokeWidth || 2}" min="1" max="20">
+        <div class="prop-row">${mobileStepper('stroke', 'Line thickness, mm', 0.125)}</div>
       </div>
       ${shapeType === 'rectangle' ? `
       <div class="prop-group">
-        <div class="prop-label">Corner Radius</div>
-        <input type="number" id="mobile-prop-cornerRadius" class="prop-input" value="${selected.cornerRadius || 0}" min="0" max="100">
+        <div class="prop-row">${mobileStepper('radius', 'Rounded corners, mm')}</div>
       </div>
       ` : ''}
     `;
@@ -8115,51 +8137,22 @@ function populateMobileProps() {
     `;
   }
 
-  // Position/Size/Rotation section (collapsible, at bottom)
-  html += `
-    <div class="border-t border-gray-200 pt-4 mt-4">
-      <div class="prop-label text-gray-400 mb-3">Position & Size</div>
-      <div class="prop-group">
-        <div class="prop-row">
-          <div class="flex-1">
-            <label class="text-xs text-gray-500">X</label>
-            <input type="number" id="mobile-prop-x" class="prop-input" value="${Math.round(selected.x)}">
-          </div>
-          <div class="flex-1">
-            <label class="text-xs text-gray-500">Y</label>
-            <input type="number" id="mobile-prop-y" class="prop-input" value="${Math.round(selected.y)}">
-          </div>
-        </div>
-      </div>
-      <div class="prop-group">
-        <div class="prop-row">
-          <div class="flex-1">
-            <label class="text-xs text-gray-500">Width</label>
-            <input type="number" id="mobile-prop-width" class="prop-input" value="${Math.round(selected.width)}">
-          </div>
-          <div class="flex-1">
-            <label class="text-xs text-gray-500">Height</label>
-            <input type="number" id="mobile-prop-height" class="prop-input" value="${Math.round(selected.height)}">
-          </div>
-        </div>
-      </div>
-      <div class="prop-group">
-        <div class="prop-row">
-          <div class="flex-1">
-            <label class="text-xs text-gray-500">Rotation</label>
-            <input type="number" id="mobile-prop-rotation" class="prop-input" value="${selected.rotation || 0}" min="0" max="360">
-          </div>
-          <div class="flex-1"></div>
-        </div>
-      </div>
-    </div>
-  `;
+  html += mobileSizeSection(selected);
 
   html += '</div>';
   content.innerHTML = html;
 
+  // Sizes come first, or right after the text or code itself
+  const sizes = content.querySelector('.mobile-sizes');
+  const main = content.querySelector('#mobile-prop-text, #mobile-prop-value')?.closest('.prop-group');
+  const valueIsSecondary = selected.type === 'qr' && getQRContent(selected).type !== 'text';
+  if (valueIsSecondary) main.before(sizes);
+  else if (main) main.after(sizes);
+  else content.firstElementChild.prepend(sizes);
+
   // Wire up event handlers
   wireUpMobilePropHandlers(selected);
+  syncSizePanel();
 }
 
 /**
@@ -8257,7 +8250,7 @@ function wireUpMobilePropHandlers(element) {
   // Full update - saves history and syncs desktop panel (use for discrete changes)
   const updateProp = (prop, value) => {
     saveHistory();
-    element[prop] = value;
+    Object.assign(element, keepLetterHeight(element, { [prop]: value }));
     state.renderer.clearCache(element.id);
     autoCloneIfEnabled();
     render();
@@ -8278,12 +8271,8 @@ function wireUpMobilePropHandlers(element) {
     updatePropertiesPanel(); // Sync desktop panel on blur
   };
 
-  // Position and size
-  $('#mobile-prop-x')?.addEventListener('change', (e) => updateProp('x', parseFloat(e.target.value)));
-  $('#mobile-prop-y')?.addEventListener('change', (e) => updateProp('y', parseFloat(e.target.value)));
-  $('#mobile-prop-width')?.addEventListener('change', (e) => updateProp('width', parseFloat(e.target.value)));
-  $('#mobile-prop-height')?.addEventListener('change', (e) => updateProp('height', parseFloat(e.target.value)));
-  $('#mobile-prop-rotation')?.addEventListener('change', (e) => updateProp('rotation', parseFloat(e.target.value)));
+  // Sizes and distances are handled by initMeasureFields
+  $('#mobile-prop-rotation')?.addEventListener('change', (e) => updateProp('rotation', validateRotation(e.target.value)));
 
   // Text properties - use live update for typing, save history on blur
   const textInput = $('#mobile-prop-text');
@@ -8294,7 +8283,6 @@ function wireUpMobilePropHandlers(element) {
     });
     textInput.addEventListener('blur', saveOnBlur('text'));
   }
-  $('#mobile-prop-fontSize')?.addEventListener('change', (e) => updateProp('fontSize', parseInt(e.target.value)));
   $('#mobile-prop-fontFamily')?.addEventListener('change', (e) => updateProp('fontFamily', e.target.value));
 
   // Mobile add system fonts button
@@ -8391,7 +8379,6 @@ function wireUpMobilePropHandlers(element) {
       textOptions.classList.toggle('hidden', !e.target.checked);
     }
   });
-  $('#mobile-prop-textFontSize')?.addEventListener('change', (e) => updateProp('textFontSize', parseInt(e.target.value) || 12));
   $('#mobile-prop-textBold')?.addEventListener('change', (e) => updateProp('textBold', e.target.checked));
 
   // Mobile field insertion buttons
@@ -8486,8 +8473,6 @@ function wireUpMobilePropHandlers(element) {
     populateMobileProps(); // Refresh to show/hide corner radius
   });
   $('#mobile-prop-fill')?.addEventListener('change', (e) => updateProp('fill', e.target.value));
-  $('#mobile-prop-strokeWidth')?.addEventListener('change', (e) => updateProp('strokeWidth', parseInt(e.target.value)));
-  $('#mobile-prop-cornerRadius')?.addEventListener('change', (e) => updateProp('cornerRadius', parseInt(e.target.value)));
 
   // Stroke buttons
   $$('[data-stroke]').forEach(btn => {
@@ -8913,6 +8898,7 @@ function init() {
   // Create canvas renderer
   const canvas = $('#preview-canvas');
   state.renderer = new CanvasRenderer(canvas);
+  loadLayoutSettings();
   applyLabelSize();
   // Re-render when async content (barcodes, QR codes) finishes loading
   // Use requestAnimationFrame to batch multiple async loads
@@ -8929,6 +8915,8 @@ function init() {
   updatePrintSize();
 
   // Label size
+  initSavedSizes();
+  initMeasuring();
   $('#label-size').addEventListener('change', handleLabelSizeChange);
   $('#custom-width').addEventListener('change', handleCustomSizeChange);
   $('#custom-height').addEventListener('change', handleCustomSizeChange);
@@ -9391,16 +9379,12 @@ function init() {
     propsBackdrop.addEventListener('click', closePropsPanel);
   }
 
-  // Properties panel - common position/dimension inputs (only works for single selection)
-  bindPositionInputs({
-    x: '#prop-x',
-    y: '#prop-y',
-    width: '#prop-width',
-    height: '#prop-height',
-    rotation: '#prop-rotation',
-  }, createBindingContext(state, getSelected, modifyElement), {
-    minWidth: ELEMENT.MIN_WIDTH,
-    minHeight: ELEMENT.MIN_HEIGHT,
+  // Properties panel - sizes and distances share one set of listeners (initMeasuring)
+  $('#prop-rotation').addEventListener('change', (e) => {
+    const el = getSelected();
+    if (!el) return;
+    saveHistory();
+    modifyElement(el.id, { rotation: validateRotation(e.target.value) });
   });
 
   // Properties panel - text
@@ -9419,11 +9403,6 @@ function init() {
   // Local fonts button
   $('#add-system-fonts-btn')?.addEventListener('click', async () => {
     await loadLocalFonts();
-  });
-  trackInputForHistory('#prop-font-size');
-  $('#prop-font-size').addEventListener('input', (e) => {
-    const id = state.selectedIds[0];
-    if (id) modifyElement(id, { fontSize: validateFontSize(e.target.value) });
   });
   $$('.align-btn').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -9479,10 +9458,6 @@ function init() {
   // Shape fill and stroke
   bindSelect('#shape-fill', 'fill', 'shape', bindCtx);
   bindButtonGroup('.stroke-btn', 'stroke', 'stroke', 'shape', bindCtx);
-
-  // Shape numeric inputs
-  bindNumericInput('#prop-stroke-width', 'strokeWidth', 'shape', bindCtx, { min: 1, max: 20, defaultVal: 2 });
-  bindNumericInput('#prop-corner-radius', 'cornerRadius', 'shape', bindCtx, { min: 0, max: 50, defaultVal: 0 });
 
   // Properties panel - image
   $('#prop-replace-image').addEventListener('click', () => $('#prop-image-input').click());
@@ -9722,14 +9697,6 @@ function init() {
   });
 
   // Barcode text font size
-  trackInputForHistory('#prop-barcode-fontsize');
-  $('#prop-barcode-fontsize').addEventListener('change', (e) => {
-    const element = getSelected();
-    if (element && element.type === 'barcode') {
-      const size = parseInt(e.target.value) || 12;
-      modifyElement(element.id, { textFontSize: size });
-    }
-  });
 
   // Barcode text bold
   $('#prop-barcode-bold').addEventListener('change', (e) => {
@@ -9788,6 +9755,7 @@ function init() {
   inlineEditor.addEventListener('input', (e) => {
     if (state.editingTextId) {
       modifyElement(state.editingTextId, { text: e.target.value });
+      growNewTextBox();
     }
   });
 

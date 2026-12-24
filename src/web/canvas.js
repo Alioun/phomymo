@@ -3,9 +3,9 @@
  * Supports multi-element rendering with transforms
  */
 
-import { drawHandles, drawGroupHandles } from './handles.js?v=100';
+import { drawHandles, drawGroupHandles } from './handles.js?v=101';
 import { logError, ErrorLevel } from './utils/errors.js?v=100';
-import { renderQRCode, normalizeQROptions, qrOptionsKey, hashString } from './qr.js?v=2';
+import { renderQRCode, normalizeQROptions, qrOptionsKey, hashString } from './qr.js?v=3';
 
 // Pixels per mm (203 DPI ≈ 8 px/mm)
 const PX_PER_MM = 8;
@@ -90,6 +90,10 @@ export class CanvasRenderer {
       zones: [],           // Array of zone boundaries { x, y, width, height }
     };
     this.activeZone = 0;   // Currently active zone for editing
+
+    // Safe margin guide, in dots (0 = none); turns amber when an item crosses it
+    this.margin = 0;
+    this.marginCrossed = false;
 
     // Label shown a quarter turn from how it sits on the roll (see orientation.js)
     this.turned = false;
@@ -641,6 +645,8 @@ export class CanvasRenderer {
       }
     }
 
+    if (this.margin > 0 && !this.ditherPreview) this.drawMargin();
+
     // Draw alignment guides (after elements, before handles)
     this.drawAlignmentGuides(alignmentGuides);
 
@@ -662,7 +668,7 @@ export class CanvasRenderer {
             : groupMembers;
           const bounds = this.getMultiElementBounds(offsetMembers);
           if (bounds) {
-            drawGroupHandles(ctx, bounds);
+            drawGroupHandles(ctx, bounds, groupMembers.some(e => e.locked));
           }
         } else {
           // Single ungrouped element
@@ -677,7 +683,7 @@ export class CanvasRenderer {
         : selectedElements;
       const bounds = this.getMultiElementBounds(offsetElements);
       if (bounds) {
-        drawGroupHandles(ctx, bounds);
+        drawGroupHandles(ctx, bounds, selectedElements.some(e => e.locked));
       }
     }
 
@@ -745,6 +751,30 @@ export class CanvasRenderer {
     ctx.fillStyle = getCheckerColors()[2];
     ctx.fill('evenodd');
 
+    ctx.restore();
+  }
+
+  /** Dashed line showing the safe margin on every label */
+  drawMargin() {
+    const ctx = this.ctx;
+    const m = this.margin;
+    const areas = this.multiLabel.enabled
+      ? this.multiLabel.zones
+      : [{ x: 0, y: 0, width: this.labelWidth, height: this.labelHeight }];
+    ctx.save();
+    ctx.strokeStyle = this.marginCrossed ? 'rgba(217, 119, 6, 0.95)' : 'rgba(59, 130, 246, 0.45)';
+    ctx.lineWidth = 1 / this.zoom;
+    ctx.setLineDash([3 / this.zoom, 3 / this.zoom]);
+    for (const { x, y, width, height } of areas) {
+      if (width <= 2 * m || height <= 2 * m) continue;
+      ctx.beginPath();
+      if (this.isRound && !this.multiLabel.enabled) {
+        ctx.arc(width / 2, height / 2, Math.min(width, height) / 2 - m, 0, Math.PI * 2);
+      } else {
+        ctx.rect(x + m, y + m, width - 2 * m, height - 2 * m);
+      }
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -1054,6 +1084,53 @@ export class CanvasRenderer {
   }
 
   /**
+   * Height of a capital letter as a share of the font size
+   */
+  capitalRatio({ fontFamily, fontWeight, fontStyle }) {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.font = `${fontStyle === 'italic' ? 'italic' : ''} ${fontWeight === 'bold' ? 'bold' : ''} 200px ${fontFamily || 'Inter, sans-serif'}`.trim();
+    ctx.textBaseline = 'alphabetic';
+    const { actualBoundingBoxAscent, actualBoundingBoxDescent } = ctx.measureText('H');
+    ctx.restore();
+    return (actualBoundingBoxAscent + actualBoundingBoxDescent) / 200 || 0.72;
+  }
+
+  /**
+   * Space a text element needs at a font size, and whether its box is enough
+   */
+  measureTextBox(element, fontSize = element.fontSize) {
+    const { width, height, fontFamily, fontWeight, fontStyle, noWrap } = element;
+    const text = element.text || '';
+    const PADDING = 8; // 4 dots a side, as drawn by renderTextElement
+    this.ctx.save();
+    // Sets the font on the context as well
+    const wrapped = this.wrapText(text, width - PADDING, fontSize, fontFamily, fontWeight, fontStyle);
+    const lines = noWrap ? text.split('\n') : wrapped;
+    const widest = Math.max(0, ...lines.map((line) => this.ctx.measureText(line).width));
+    this.ctx.restore();
+    const needed = {
+      lines: lines.length,
+      width: widest + PADDING,
+      height: (lines.length - 1) * fontSize * 1.2 + fontSize,
+    };
+    return { ...needed, fits: needed.width <= width + 0.5 && needed.height <= height + 0.5 };
+  }
+
+  /** Largest font size, up to the current one, that fits the box */
+  fittingFontSize(element) {
+    if (this.measureTextBox(element).fits) return element.fontSize;
+    let low = 4;
+    let high = element.fontSize;
+    for (let i = 0; i < 12; i++) {
+      const middle = (low + high) / 2;
+      if (this.measureTextBox(element, middle).fits) low = middle;
+      else high = middle;
+    }
+    return low;
+  }
+
+  /**
    * Calculate optimal font size to fit text within box
    */
   calculateAutoScaleFontSize(text, width, height, fontFamily, fontWeight, fontStyle, noWrap) {
@@ -1187,6 +1264,31 @@ export class CanvasRenderer {
   }
 
   /**
+   * Width of a barcode in modules (its narrowest bars), or 0 if the data is invalid
+   */
+  barcodeModules(data, format) {
+    const key = `${format}|${data}`;
+    if (this._barcodeModules?.key === key) return this._barcodeModules.count;
+    let count = 0;
+    try {
+      // At width=1, margin=0 the output SVG width equals the module count in pixels
+      const probeSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      JsBarcode(probeSvg, data, {
+        format: format || 'CODE128',
+        width: 1,
+        height: 10,
+        displayValue: false,
+        margin: 0,
+      });
+      count = parseInt(probeSvg.getAttribute('width'), 10) || 0;
+    } catch (e) {
+      // Invalid data for the format: rendering it logs the error
+    }
+    this._barcodeModules = { key, count };
+    return count;
+  }
+
+  /**
    * Render barcode element (centered at origin)
    */
   renderBarcodeElement(element, width, height) {
@@ -1205,22 +1307,7 @@ export class CanvasRenderer {
     const renderHeight = Math.max(1, Math.round(height * renderScale));
     const renderFontSize = textFontSize * renderScale;
 
-    // Probe module count by generating with width=1, margin=0.
-    // The output SVG width then equals the module count in pixels.
-    let moduleCount = 0;
-    try {
-      const probeSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      JsBarcode(probeSvg, barcodeData, {
-        format: barcodeFormat || 'CODE128',
-        width: 1,
-        height: 10,
-        displayValue: false,
-        margin: 0,
-      });
-      moduleCount = parseInt(probeSvg.getAttribute('width'), 10) || 0;
-    } catch (e) {
-      // Invalid data for chosen format — fall through and let real generation throw a logged error.
-    }
+    const moduleCount = this.barcodeModules(barcodeData, barcodeFormat);
 
     // Pick a bar width that yields integer-pixel bars at print resolution.
     // The print canvas is at PX_PER_MM=8 (203 DPI), so `width` here is already in
@@ -1457,21 +1544,21 @@ export class CanvasRenderer {
    * Render shape element (centered at origin)
    */
   renderShapeElement(element, width, height) {
-    const { shapeType, fill, stroke, strokeWidth, cornerRadius } = element;
+    const { shapeType, fill, stroke, strokeWidth, cornerRadius, exactSize } = element;
 
     // Draw based on shape type
     switch (shapeType) {
       case 'rectangle':
-        this.drawRectangle(width, height, cornerRadius, fill, stroke, strokeWidth);
+        this.drawRectangle(width, height, cornerRadius, fill, stroke, strokeWidth, exactSize);
         break;
       case 'ellipse':
-        this.drawEllipse(width, height, fill, stroke, strokeWidth);
+        this.drawEllipse(width, height, fill, stroke, strokeWidth, exactSize);
         break;
       case 'triangle':
-        this.drawTriangle(width, height, fill, stroke, strokeWidth);
+        this.drawTriangle(width, height, fill, stroke, strokeWidth, exactSize);
         break;
       case 'line':
-        this.drawLine(width, height, stroke || fill, strokeWidth);
+        this.drawLine(width, height, stroke || fill, strokeWidth, exactSize);
         break;
       default:
         this.drawRectangle(width, height, 0, fill, stroke, strokeWidth);
@@ -1584,7 +1671,7 @@ export class CanvasRenderer {
   /**
    * Draw rectangle (optionally rounded)
    */
-  drawRectangle(width, height, cornerRadius, fill, stroke, strokeWidth) {
+  drawRectangle(width, height, cornerRadius, fill, stroke, strokeWidth, exactSize) {
     const x = -width / 2;
     const y = -height / 2;
     const r = Math.min(cornerRadius || 0, width / 2, height / 2);
@@ -1617,17 +1704,13 @@ export class CanvasRenderer {
     }
 
     // Stroke
-    if (stroke && stroke !== 'none') {
-      this.ctx.strokeStyle = stroke;
-      this.ctx.lineWidth = strokeWidth || 2;
-      this.ctx.stroke();
-    }
+    this.strokeShape(stroke, strokeWidth, exactSize);
   }
 
   /**
    * Draw ellipse
    */
-  drawEllipse(width, height, fill, stroke, strokeWidth) {
+  drawEllipse(width, height, fill, stroke, strokeWidth, exactSize) {
     this.ctx.beginPath();
     this.ctx.ellipse(0, 0, width / 2, height / 2, 0, 0, Math.PI * 2);
     this.ctx.closePath();
@@ -1643,17 +1726,13 @@ export class CanvasRenderer {
     }
 
     // Stroke
-    if (stroke && stroke !== 'none') {
-      this.ctx.strokeStyle = stroke;
-      this.ctx.lineWidth = strokeWidth || 2;
-      this.ctx.stroke();
-    }
+    this.strokeShape(stroke, strokeWidth, exactSize);
   }
 
   /**
    * Draw triangle
    */
-  drawTriangle(width, height, fill, stroke, strokeWidth) {
+  drawTriangle(width, height, fill, stroke, strokeWidth, exactSize) {
     const x = -width / 2;
     const y = -height / 2;
 
@@ -1674,24 +1753,36 @@ export class CanvasRenderer {
     }
 
     // Stroke
-    if (stroke && stroke !== 'none') {
-      this.ctx.strokeStyle = stroke;
-      this.ctx.lineWidth = strokeWidth || 2;
-      this.ctx.stroke();
-    }
+    this.strokeShape(stroke, strokeWidth, exactSize);
   }
 
   /**
    * Draw line (diagonal from corner to corner)
    */
-  drawLine(width, height, color, strokeWidth) {
+  drawLine(width, height, color, strokeWidth, exactSize) {
     this.ctx.beginPath();
     this.ctx.moveTo(-width / 2, 0);
     this.ctx.lineTo(width / 2, 0);
     this.ctx.strokeStyle = color || 'black';
     this.ctx.lineWidth = strokeWidth || 2;
-    this.ctx.lineCap = 'round';
+    // Round ends stick out past the line's length
+    this.ctx.lineCap = exactSize ? 'butt' : 'round';
     this.ctx.stroke();
+  }
+
+  /**
+   * Outline the current path. Normally half the line falls outside the shape;
+   * exactSize keeps all of it inside, so the shape prints at its set size.
+   */
+  strokeShape(stroke, strokeWidth, exactSize) {
+    if (!stroke || stroke === 'none') return;
+    const lineWidth = strokeWidth || 2;
+    this.ctx.save();
+    if (exactSize) this.ctx.clip();
+    this.ctx.strokeStyle = stroke;
+    this.ctx.lineWidth = exactSize ? lineWidth * 2 : lineWidth;
+    this.ctx.stroke();
+    this.ctx.restore();
   }
 
   /**

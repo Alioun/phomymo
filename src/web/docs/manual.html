@@ -363,7 +363,7 @@ usually fine, and 4 or more is reliable. <code>{{Field}}</code> and
 <code>[[expression]]</code> placeholders work in every form field.</p>
 <h3 id="shape-properties">Shape Properties</h3>
 <p>Choose the shape type, fill style (solid, dithered grayscale, or
-none), stroke color, stroke width, and corner radius (rectangles
+none), stroke color, line thickness, and rounded corners (rectangles
 only).</p>
 <figure>
 <img
@@ -378,9 +378,17 @@ alt="Shape modified" />
 <figcaption aria-hidden="true">Shape modified</figcaption>
 </figure>
 <h3 id="position-and-size">Position and Size</h3>
-<p>All elements share position (X, Y), size (Width, Height), and
-rotation controls at the top of the properties panel. You can type exact
-values or drag elements on the canvas.</p>
+<p>All sizes are in millimeters. With something selected, the top of the properties panel shows its <strong>Width</strong> and <strong>Height</strong>, and its distance to the <strong>Left</strong>, <strong>Right</strong>, <strong>Top</strong> and <strong>Bottom</strong> edge of the label. Type a number (decimals are fine, like 7.5) and press Enter. A new width or height keeps the top left corner in place; a new distance moves the item without resizing it. Printers have 8 dots per millimeter, so sizes print to the nearest dot.</p>
+<ul>
+<li><strong>Snapping</strong> - Dragging snaps to every 0.5 mm, to the safe margin, and to other items. Hold Alt to place things freely.</li>
+<li><strong>Safe margin</strong> - The dashed line is 1 mm from the edge. You can change it, or set it to 0, when nothing is selected. Items that cross it show a warning but still print.</li>
+<li><strong>Text size</strong> - This is the height of a capital letter.</li>
+<li><strong>QR codes and barcodes</strong> - Only some sizes print sharply. The panel shows the size that will print and offers the nearest sharp ones.</li>
+<li><strong>Several items</strong> - Select them to give them the same width or height, or to set the gap between them.</li>
+<li><strong>Lock</strong> - Keeps an item from being dragged or nudged. Typed numbers still work.</li>
+<li><strong>Real size</strong> - Shows the label as big as it prints. The first time, you match an outline on screen to a bank card.</li>
+<li><strong>Print ruler</strong> - Prints millimeter marks on one label, so you can check sizes against a real ruler.</li>
+</ul>
 <figure>
 <img src="screenshots/03-element-properties/09-position-properties.png"
 alt="Position properties" />

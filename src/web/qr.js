@@ -780,13 +780,13 @@ export function computeLayout(moduleCount, quietZone, available, snap = true) {
 // =============================================================================
 
 export const SCANNABILITY_HELP =
-  'Thermal printers burn each dot slightly larger than its grid cell, so very small ' +
-  'modules blur together. At 203 DPI one dot is 0.125 mm. ' +
-  'Under 2 dots/module (<0.25 mm) a phone camera cannot resolve the code. ' +
-  '2 dots is risky (hold the phone very close, good light). ' +
-  '3 dots usually works. 4+ dots (≥0.5 mm) scans reliably. ' +
-  'Dots/bars styles shrink the black area, so they need one extra dot. ' +
-  'To get bigger modules: enlarge the code, shorten the payload (MeCard instead of vCard, short URLs), ' +
+  'Thermal printers print slightly larger than drawn, so very small ' +
+  'squares blur together. ' +
+  'Squares under 0.25 mm are too small for a phone camera. ' +
+  '0.25 mm is risky (hold the phone very close, good light). ' +
+  '0.38 mm usually works. 0.5 mm and up scans reliably. ' +
+  'The dots, bars and rounded styles have less black, so they need slightly bigger squares. ' +
+  'To get bigger squares: enlarge the code, shorten the payload (MeCard instead of vCard, short URLs), ' +
   'lower the ECC level, or reduce the quiet zone.';
 
 /**
@@ -806,17 +806,17 @@ export function rateScannability(moduleDots, { moduleStyle = 'square', snapped =
   else if (effective < 4) level = 'fair';
   else level = 'good';
   const labels = { bad: 'Too small', risky: 'Hard to scan', fair: 'OK', good: 'Good' };
-  const d = Number.isInteger(moduleDots) ? String(moduleDots) : moduleDots.toFixed(1);
+  const size = `${(moduleDots / 8).toFixed(2)} mm squares`;
   const details = {
-    bad: `${d} dot${moduleDots === 1 ? '' : 's'} per module: too small, modules merge when printed.`,
-    risky: `${d} dots per module: scanning needs a close, steady phone and good light.`,
-    fair: `${d} dots per module: most phones scan this.`,
-    good: `${d} dots per module: should scan reliably.`,
+    bad: `${size}: too small, they merge when printed.`,
+    risky: `${size}: scanning needs a close, steady phone and good light.`,
+    fair: `${size}: most phones scan this.`,
+    good: `${size}: should scan reliably.`,
   };
   let detail = details[level];
-  if (styled) detail += ' Styled modules (dots/bars/rounded) are rated one dot lower.';
+  if (styled) detail += ' Dots, bars and rounded squares are rated a step lower.';
   if (!snapped && Math.abs(moduleDots - Math.round(moduleDots)) > 0.01) {
-    detail += ' Pixel snap is off, so modules have uneven widths.';
+    detail += ' Sharp sizes are off, so the squares have uneven widths.';
   }
   return { level, label: labels[level], detail };
 }
@@ -881,7 +881,7 @@ export function analyzeQR(payload, options, { available, pxPerMm = 8, dpi = 203,
     hints.push('A logo destroys modules: use ECC H (or enable auto) so the code still scans.');
   }
   if (opts.snap && !layout.snapped) {
-    hints.push('Too small to snap: less than 1 dot per module.');
+    hints.push('Too small to print sharply.');
   }
   // Size that scans: the next whole dot, and at least the "OK" rating
   // (3 dots, or 4 for styled modules that are rated one dot lower)
@@ -901,7 +901,7 @@ export function analyzeQR(payload, options, { available, pxPerMm = 8, dpi = 203,
     }
     const v = maxVersionForDots(available, opts.quietZone, 4);
     if (v >= 1) {
-      hints.push(`For 4-dot modules at this size keep the code at version ≤ ${v} (≤ ${getByteCapacity(v, ecc)} bytes at ECC ${ecc}).`);
+      hints.push(`At this size, codes with up to ${getByteCapacity(v, ecc)} characters scan best (version ${v}, ECC ${ecc}).`);
     } else {
       hints.push('This label is too small for this much data. Shorten the content or use a bigger label.');
     }

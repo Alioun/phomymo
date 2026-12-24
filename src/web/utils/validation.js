@@ -13,7 +13,8 @@ import {
   BARCODE,
   QR,
 } from '../constants.js';
-import { normalizeQROptions, QR_CONTENT_TYPES, defaultFields } from '../qr.js?v=2';
+import { normalizeQROptions, QR_CONTENT_TYPES, defaultFields } from '../qr.js?v=3';
+import { parseMm } from '../measure.js?v=1';
 
 /**
  * Clamp a number within a range
@@ -24,6 +25,12 @@ import { normalizeQROptions, QR_CONTENT_TYPES, defaultFields } from '../qr.js?v=
  */
 export function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
+}
+
+/** A label side in mm: decimals are fine, with a point or a comma */
+function parseLabelMm(value, defaultVal, min, max) {
+  const mm = parseMm(value);
+  return mm === null ? defaultVal : clamp(Math.round(mm * 100) / 100, min, max);
 }
 
 /**
@@ -98,7 +105,7 @@ export function validateHeight(value, maxHeight = Infinity) {
  * @returns {number} Valid label width
  */
 export function validateLabelWidth(value) {
-  return parseIntClamped(value, 40, LABEL.MIN_WIDTH, LABEL.MAX_WIDTH);
+  return parseLabelMm(value, 40, LABEL.MIN_WIDTH, LABEL.MAX_WIDTH);
 }
 
 /**
@@ -107,7 +114,7 @@ export function validateLabelWidth(value) {
  * @returns {number} Valid label height
  */
 export function validateLabelHeight(value) {
-  return parseIntClamped(value, 30, LABEL.MIN_HEIGHT, LABEL.MAX_HEIGHT);
+  return parseLabelMm(value, 30, LABEL.MIN_HEIGHT, LABEL.MAX_HEIGHT);
 }
 
 /**
