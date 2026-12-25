@@ -14,7 +14,7 @@ import {
   QR,
 } from '../constants.js';
 import { normalizeQROptions, QR_CONTENT_TYPES, defaultFields } from '../qr.js?v=3';
-import { parseMm } from '../measure.js?v=1';
+import { parseMm } from '../measure.js?v=2';
 
 /**
  * Clamp a number within a range

@@ -66,8 +66,9 @@ import {
   currentGap,
   spaceOut,
   rulerMarks,
-} from './measure.js?v=1';
-import { drawRulers } from './rulers.js?v=1';
+  largestAreas,
+} from './measure.js?v=2';
+import { drawRulers } from './rulers.js?v=2';
 import {
   saveDesign,
   loadDesign,
@@ -144,7 +145,7 @@ import {
   validateJSONFile,
   validatePosition,
   validateQRContent,
-} from './utils/validation.js?v=2';
+} from './utils/validation.js?v=3';
 import {
   QR_CONTENT_TYPES,
   getContentType,
@@ -3207,9 +3208,158 @@ function initMeasureFields() {
     const stepper = e.target.closest?.('[data-mm-step]');
     if (stepper) stepMeasure(stepper.dataset.mmFor, Number(stepper.dataset.mmStep));
     if (e.target.closest?.('[data-lock-toggle]')) toggleLock();
+    const max = e.target.closest?.('[data-maximize]');
+    if (max) maximize(max.dataset.maximize);
     const fix = e.target.closest?.('[data-size-fix]');
     if (fix) applySizeFix(fix.dataset.sizeFix);
   });
+}
+
+// ---------------------------------------------------------------------------
+// Scrolling over a size field
+// ---------------------------------------------------------------------------
+
+const LABEL_SIZE_FIELDS = '#custom-width, #custom-height, #mobile-custom-width, #mobile-custom-height';
+const WHEEL_NOTCH_PX = 40;   // small trackpad movements add up to this
+const SCROLL_PAUSE_MS = 250; // a panel still being scrolled past a field must not change it
+const SAME_FIELD_MS = 1500;  // a warning can push the field away from under a still pointer
+
+function initWheelFields() {
+  let scrolledAt = -Infinity;
+  let turned = 0;
+  let last = null;
+
+  document.addEventListener('wheel', (e) => {
+    if (e.ctrlKey || e.metaKey) return; // zoom
+    const still = last?.input.isConnected && e.timeStamp - last.time < SAME_FIELD_MS
+      && e.clientX === last.x && e.clientY === last.y;
+    const input = still ? last.input : e.target.closest?.(`[data-mm], input[type="number"], ${LABEL_SIZE_FIELDS}`);
+    if (!input || input.disabled || input.readOnly || e.timeStamp - scrolledAt < SCROLL_PAUSE_MS) {
+      scrolledAt = e.timeStamp;
+      return;
+    }
+    e.preventDefault();
+
+    // Shift turns the wheel sideways in some browsers; Firefox may count in lines
+    const px = (e.deltaY || e.deltaX) * (e.deltaMode ? WHEEL_NOTCH_PX : 1);
+    if (!px) return;
+    if (last?.input !== input || e.timeStamp - last.time > SCROLL_PAUSE_MS || Math.sign(turned) !== Math.sign(px)) turned = 0;
+    last = { input, time: e.timeStamp, x: e.clientX, y: e.clientY };
+    turned += px;
+    if (Math.abs(turned) < WHEEL_NOTCH_PX) return;
+    turned = 0;
+    stepField(input, px < 0 ? 1 : -1, e);
+  }, { passive: false });
+}
+
+/** One step up or down in a number field, as if it had been typed */
+function stepField(input, direction, e) {
+  if (input.dataset.mm) {
+    commitMeasureField(input);
+    stepMeasure(input.dataset.mm, direction * stepDots(e));
+    return;
+  }
+  const labelSize = input.matches(LABEL_SIZE_FIELDS);
+  const now = parseMm(input.value);
+  if (now === null) return;
+  const step = labelSize ? (e.altKey ? 0.1 : e.shiftKey ? 1 : 0.5) : (Number(input.step) || 1) * (e.shiftKey ? 10 : 1);
+  let next = now + direction * step;
+  if (labelSize) next = Math.max(LABEL.MIN_WIDTH, next);
+  if (input.min !== '') next = Math.max(Number(input.min), next);
+  if (input.max !== '') next = Math.min(Number(input.max), next);
+  next = String(Math.round(next * 100) / 100);
+  if (next === input.value) return;
+
+  // These fields save their undo step, or a new label size, when they lose the focus
+  input.focus({ preventScroll: true });
+  input.value = next;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+  if (labelSize && input.getAttribute('aria-invalid') === 'true') {
+    input.value = String(now);
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// As big as possible
+// ---------------------------------------------------------------------------
+
+/** Height of the biggest capital letters, in steps of 0.1 mm, that keep a text inside its box */
+function biggestLetters(el) {
+  const ratio = letterRatio(el);
+  const fits = (tenths) => state.renderer.measureTextBox(el, (tenths / 10) * DOTS_PER_MM / ratio).fits;
+  let tenths = Math.floor((el.height * ratio * 10) / DOTS_PER_MM);
+  while (tenths > 5 && !fits(tenths)) tenths--;
+  return Math.max(5, tenths) / 10;
+}
+
+/** Biggest letters for a text's box. Template text is fitted for every label instead. */
+const biggestTextChanges = (el) => (hasTemplateTokens(el.text || '')
+  ? { autoScale: true }
+  : { autoScale: false, ...letterChanges(el, biggestLetters(el)) });
+
+/** Largest QR code or barcode that prints sharply. A QR code's white border may use the margin. */
+function largestCode(el, room, area) {
+  const code = codeGeometry(el);
+  if (el.type === 'barcode') {
+    const steps = code ? Math.floor(room.width / code.unit) : 0;
+    return { width: steps ? steps * code.unit : room.width, height: room.height };
+  }
+  const side = Math.min(room.width, room.height);
+  if (!code) return { width: side, height: side };
+  let scale = Math.min(side / code.ink, Math.min(area.width, area.height) / code.unit);
+  if (code.sharp && scale >= 1) scale = Math.floor(scale);
+  const size = Math.floor(scale * code.unit);
+  return { width: size, height: size };
+}
+
+/** Size that makes an element fill `room`, both as the element itself sees them */
+function sizeToFill(el, room, area) {
+  if (isCode(el)) return largestCode(el, room, area);
+  if (el.type === 'shape' && el.shapeType === 'line') return { width: room.width, height: el.height };
+  if (!keepsRatio(el)) return room;
+  const width = Math.min(room.width, room.height * imageRatio(el));
+  return { width: Math.max(1, Math.floor(width)), height: Math.max(1, Math.floor(width / imageRatio(el))) };
+}
+
+/** Changes that make an element as big as the label's margin allows, in the middle of the label */
+function fillLabelChanges(el) {
+  const area = labelArea();
+  const flip = (size) => (isQuarterTurned(el) ? { width: size.height, height: size.width } : size);
+  const tilted = (el.rotation || 0) % 90 !== 0;
+  let best = null;
+  for (const room of largestAreas(area, marginDots(), isRoundLabel())) {
+    let size;
+    if (tilted) {
+      // Keep its proportions, and make its corners reach the margin
+      const bounds = getElementBounds(el);
+      const scale = Math.min(room.width / bounds.width, room.height / bounds.height);
+      size = { width: Math.max(1, Math.floor(el.width * scale)), height: Math.max(1, Math.floor(el.height * scale)) };
+    } else {
+      size = sizeToFill(el, flip(room), flip(area));
+    }
+    const changes = sizeChanges(el, size.width, size.height);
+    if (el.type === 'text') Object.assign(changes, biggestTextChanges({ ...el, ...changes }));
+    const score = (changes.fontSize || 0) * 1e6 + size.width * size.height;
+    if (!best || score > best.score) best = { score, changes };
+  }
+  const { changes } = best;
+  changes.x = Math.round((area.width - changes.width) / 2);
+  changes.y = Math.round((area.height - changes.height) / 2);
+  return changes;
+}
+
+/** @param {'label'|'box'} what - fill the label, or fit a text's letters to its own box */
+function maximize(what) {
+  const el = getSelected();
+  if (!el) return;
+  if (what === 'box' && el.type !== 'text') return;
+  const changes = what === 'box' ? biggestTextChanges(el) : fillLabelChanges(el);
+  saveHistory();
+  applyChanges(new Map([[el.id, { ...changes, typed: {} }]]));
+  const letters = changes.fontSize ? `Letters are now ${formatMm(letterDots(el) / DOTS_PER_MM)} mm high` : '';
+  setStatus(letters || (what === 'box' ? 'Text now fits its box on every label' : 'As big as the label allows'));
 }
 
 const SIDE_NAMES = { left: 'left', top: 'top', right: 'right', bottom: 'bottom', edge: 'edge' };
@@ -3292,6 +3442,8 @@ function syncSizePanel() {
   $('#props-size').classList.toggle('hidden', !selected.length);
   $('#label-settings').classList.toggle('hidden', selected.length > 0);
   $('#gap-fields').classList.toggle('hidden', selected.length < 2);
+  $$('[data-maximize]').forEach((btn) => btn.classList.toggle('hidden',
+    selected.length !== 1 || (btn.dataset.maximize === 'box' && selected[0].type !== 'text')));
   const locked = selected.length > 0 && selected.every((el) => el.locked);
   $$('[data-lock-toggle]').forEach((btn) => {
     btn.setAttribute('aria-pressed', String(locked));
@@ -3545,6 +3697,7 @@ async function printRuler() {
 /** Buttons and switches that belong to measuring */
 function initMeasuring() {
   initMeasureFields();
+  initWheelFields();
   $$('[data-print-ruler]').forEach((btn) => btn.addEventListener('click', () => {
     if (state.mobile.menuOpen) closeMobileMenu();
     printRuler();
@@ -7842,6 +7995,10 @@ function mobileSizeSection(selected) {
         </button>
       </div>
       ${row(mobileStepper('width', 'Width'), mobileStepper('height', 'Height'))}
+      <div class="flex flex-wrap gap-2 mb-3">
+        <button type="button" class="btn btn-outline hidden" data-maximize="label">Fill label</button>
+        <button type="button" class="btn btn-outline hidden" data-maximize="box">Biggest text for box</button>
+      </div>
       ${row(mobileStepper('left', 'Left'), mobileStepper('right', 'Right'))}
       ${row(mobileStepper('top', 'Top'), mobileStepper('bottom', 'Bottom'))}
       ${selected ? '' : row(mobileStepper('gapX', 'Gap across'), mobileStepper('gapY', 'Gap down'))}
@@ -9217,6 +9374,16 @@ function init() {
     }
   });
 
+  // The test uses commands of the wide printers. Tape and shipping label printers
+  // ignore them, and a D30 prints every darkness the same.
+  const hasDarknessTest = (model) => {
+    const name = state.transport?.getDeviceName?.() || '';
+    return ![isDSeriesPrinter, isP12Printer, isTSPLPrinter].some((is) => is(name, model));
+  };
+  const syncDarknessTest = () => $('#print-density-test').classList.toggle('hidden', !hasDarknessTest($('#printer-model').value));
+  $('#printer-model').addEventListener('change', syncDarknessTest);
+  new MutationObserver(syncDarknessTest).observe(printSettingsDialog, { attributes: true, attributeFilter: ['class'] });
+
   // Density test button
   $('#print-density-test').addEventListener('click', async () => {
     if (!tryBeginPrint()) return;
@@ -9234,6 +9401,13 @@ function init() {
         }
       }
 
+      if (!hasDarknessTest(state.printSettings.printerModel)) {
+        syncDarknessTest();
+        setStatus('Ready');
+        showToast("This printer can't print the darkness test, so nothing was sent.", 'warning', 7000);
+        return;
+      }
+
       btn.disabled = true;
       setButtonLabel(btn, 'Printing test…');
       printSettingsDialog.classList.add('hidden');
@@ -9246,7 +9420,7 @@ function init() {
       );
 
       setStatus('Ready');
-      showToast('Test printed. Pick the lightest strip that is solid black and set Darkness to that number.', 'success', 9000);
+      showToast('Test sent to the printer. Pick the lightest strip that is solid black and set Darkness to that number.', 'success', 9000);
     } catch (error) {
       logError(error, 'densityTest');
       const msg = `Test print failed. ${error?.message || 'Unknown error'}`;

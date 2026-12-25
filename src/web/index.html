@@ -788,6 +788,10 @@
             <input type="text" inputmode="decimal" autocomplete="off" id="prop-height" data-mm="height" aria-label="Height in mm" class="w-full px-1.5 py-1 text-xs border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-400">
           </div>
         </div>
+        <div class="flex flex-wrap gap-2 mt-2">
+          <button type="button" class="btn btn-outline btn-sm" data-maximize="label" title="As big as fits inside the safe margin">Fill label</button>
+          <button type="button" class="btn btn-outline btn-sm" data-maximize="box" title="Biggest letters that fit in the text's box">Biggest text for box</button>
+        </div>
         <h3 class="section-title mt-3 mb-2">Distance to label edge</h3>
         <div class="grid grid-cols-4 gap-2">
           <div>
@@ -834,6 +838,7 @@
           <li><kbd>Shift</kbd> + click selects several</li>
           <li>Double-click text to type on the label</li>
           <li><kbd>Alt</kbd> while dragging turns snapping off</li>
+          <li>Scroll over a number to change it</li>
           <li><kbd>Ctrl</kbd> <kbd>V</kbd> pastes an image</li>
           <li><kbd>?</kbd> shows every shortcut</li>
         </ul>
@@ -2006,6 +2011,7 @@
             <div class="flex items-center justify-between py-1.5"><dt class="text-gray-700">Move 1 mm</dt><dd><kbd>Shift</kbd> + arrow</dd></div>
             <div class="flex items-center justify-between py-1.5"><dt class="text-gray-700">Move one printer dot (0.125 mm)</dt><dd><kbd>Alt</kbd> + arrow</dd></div>
             <div class="flex items-center justify-between py-1.5"><dt class="text-gray-700">Drag without snapping</dt><dd><kbd>Alt</kbd> + drag</dd></div>
+            <div class="flex items-center justify-between py-1.5"><dt class="text-gray-700">Change a size</dt><dd>Scroll over the number</dd></div>
             <div class="flex items-center justify-between py-1.5"><dt class="text-gray-700">Rotate label</dt><dd><kbd>R</kbd></dd></div>
             <div class="flex items-center justify-between py-1.5"><dt class="text-gray-700">Group</dt><dd><kbd>Ctrl</kbd> <kbd>G</kbd></dd></div>
             <div class="flex items-center justify-between py-1.5"><dt class="text-gray-700">Ungroup</dt><dd><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>G</kbd></dd></div>
@@ -2461,7 +2467,7 @@
     window.pdfjsLib = pdfjsModule;
   </script>
   <script type="module" src="ui.js?v=2"></script>
-  <script type="module" src="app.js?v=161"></script>
+  <script type="module" src="app.js?v=162"></script>
   <script>
     // Show body once styles are ready
     requestAnimationFrame(() => {

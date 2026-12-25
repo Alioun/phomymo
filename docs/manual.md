@@ -137,6 +137,9 @@ Choose the shape type, fill style (solid, dithered grayscale, or none), stroke c
 All sizes are in millimeters. With something selected, the top of the properties panel shows its **Width** and **Height**, and its distance to the **Left**, **Right**, **Top** and **Bottom** edge of the label. Type a number (decimals are fine, like 7.5) and press Enter. A new width or height keeps the top left corner in place; a new distance moves the item without resizing it. Printers have 8 dots per millimeter, so sizes print to the nearest dot.
 
 - **Snapping** - Dragging snaps to every 0.5 mm, to the safe margin, and to other items. Hold Alt to place things freely.
+- **Scrolling** - Scroll over any size field to change it by 0.5 mm. Hold Shift for 1 mm, or Alt for one printer dot.
+- **Fill label** - Makes the selected item as big as fits inside the safe margin. Text also gets the biggest letters that fit, pictures keep their proportions, and QR codes and barcodes get the largest size that prints sharply.
+- **Biggest text for box** - Keeps the text's box as it is and gives it the biggest letters that fit.
 - **Safe margin** - The dashed line is 1 mm from the edge. You can change it, or set it to 0, when nothing is selected. Items that cross it show a warning but still print.
 - **Text size** - This is the height of a capital letter.
 - **QR codes and barcodes** - Only some sizes print sharply. The panel shows the size that will print and offers the nearest sharp ones.

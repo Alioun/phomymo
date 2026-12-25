@@ -136,6 +136,19 @@ export function safeArea(area, margin, round = false) {
   return { width: Math.max(8, area.width - 2 * margin), height: Math.max(8, area.height - 2 * margin) };
 }
 
+/**
+ * Rectangles that reach as far as the margin allows. A round label has many:
+ * wide and low, square, narrow and high.
+ */
+export function largestAreas(area, margin, round = false) {
+  if (!round) return [safeArea(area, margin)];
+  const across = Math.max(8, Math.min(area.width, area.height) - 2 * margin);
+  return Array.from({ length: 33 }, (_, i) => {
+    const angle = ((5 + i * 2.5) * Math.PI) / 180;
+    return { width: Math.floor(across * Math.cos(angle)), height: Math.floor(across * Math.sin(angle)) };
+  });
+}
+
 // ---------------------------------------------------------------------------
 // QR codes and barcodes only print sharply in whole multiples of their
 // smallest square or bar

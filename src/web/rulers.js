@@ -2,7 +2,7 @@
  * Millimetre rulers along the top and left of the canvas area
  */
 
-import { DOTS_PER_MM } from './measure.js?v=1';
+import { DOTS_PER_MM } from './measure.js?v=2';
 
 const THICKNESS = 20;
 const MIN_LABEL_GAP = 30; // px between numbers
