@@ -7,7 +7,7 @@
 import { CanvasRenderer } from './canvas.js?v=120';
 import { sizeOnRoll, labelSizeKey, canTurn, turnSize, liesDownByDefault, turnLayout } from './orientation.js?v=1';
 import { BLETransport, detectBluetoothBridge, hasNativeBluetooth } from './ble.js?v=109';
-import { SerialTransport } from './serial.js?v=2';
+import { SerialTransport } from './serial.js?v=3';
 import { USBTransport } from './usb.js?v=102';
 import { print, printDensityTest, isDSeriesPrinter, isP12Printer, isA30Printer, isTapePrinter, isPM241Printer, isTSPLPrinter, isRotatedPrinter, getPrinterWidthBytes, getPrinterDpi, getPrinterAlignment, getPrinterDescription, isDeviceRecognized, getMatchedPattern, loadPrinterDefinitions, getAllPrinterDefinitions, getPrinterDefinition, getCustomPrinterDefinitions, saveCustomPrinterDefinition, deleteCustomPrinterDefinition, isBuiltinPrinter, resetBuiltinPrinter, getAvailableProtocols, getAvailableLabelPresets, getDetectedDefinition } from './printer.js?v=130';
 import {
@@ -3696,6 +3696,7 @@ async function printRuler() {
 
 /** Buttons and switches that belong to measuring */
 function initMeasuring() {
+  initPortHelp();
   initMeasureFields();
   initWheelFields();
   $$('[data-print-ruler]').forEach((btn) => btn.addEventListener('click', () => {
@@ -6001,6 +6002,7 @@ function initPrinterModelPrompt() {
  * @param {MouseEvent} event - Click event (shift+click shows all devices)
  */
 async function handleConnect(event) {
+  const useSilent = event?.useSilent ?? false;
   // The optional bridge may have been started or stopped since the page loaded
   if (state.connectionType === 'ble' && shouldProbeBridge()) {
     await detectBluetoothBridge({ force: true });
@@ -6024,7 +6026,7 @@ async function handleConnect(event) {
   }
 
   // The browser's port list is cryptic, so explain it until a first connection has worked
-  if (viaSerial && !safeStorageGet(STORAGE_SERIAL_OK)
+  if (viaSerial && !useSilent && !safeStorageGet(STORAGE_SERIAL_OK)
       && (choosePort || showAllDevices || !(await SerialTransport.knownPort()))) {
     if (!(await showSerialGuide())) return;
   }
@@ -6051,7 +6053,7 @@ async function handleConnect(event) {
       state.transport = USBTransport.getShared();
     }
 
-    await state.transport.connect({ showAllDevices, choosePort });
+    await state.transport.connect({ showAllDevices, choosePort, useSilent, onChooser: showPortHint });
 
     if (!state.transport.isConnected()) {
       throw new Error('Connection failed');
@@ -6125,6 +6127,12 @@ async function handleConnect(event) {
     logError(error, 'handleConnect');
     const message = friendlyConnectError(error);
     setStatus(message, { error: true });
+    if (error.name === 'NoAnswerError') {
+      setButtonLabel(btn, originalText);
+      updateConnectionStatus(false);
+      showWrongPortDialog();
+      return;
+    }
     // A dismissed chooser is a choice, not a failure: no error toast
     if (viaSerial && !isChooserCancel(error)) {
       showToast(message, 'error', 12000, {
@@ -6175,7 +6183,7 @@ function friendlyConnectError(error) {
   }
   if (/^Bluetooth (is )?not supported$/i.test(msg)) return "This browser doesn't support Bluetooth. Use Chrome or Edge, or switch to USB.";
   if (/^USB is not supported$/i.test(msg)) return "This browser doesn't support USB printing. Use Chrome or Edge, or switch to Bluetooth.";
-  if (/^(Couldn't connect|That device doesn't look)/.test(msg)) return msg; // already plain (ble.js)
+  if (/^(Couldn't connect|Couldn't find a printer|That device doesn't look)/.test(msg)) return msg; // already plain (ble.js)
   return "Couldn't connect to the printer. Turn it off and on, then press Connect again.";
 }
 
@@ -7619,6 +7627,25 @@ function showSerialGuide() {
     openModal('#serial-guide', ['#serial-guide-continue', '#serial-guide-cancel'],
       (button) => resolve(button === '#serial-guide-continue'));
   });
+}
+
+/** While the browser's port list is open: which entry is the printer */
+function showPortHint(open) {
+  $('#port-hint').classList.toggle('hidden', !open);
+}
+
+/** The chosen port isn't a printer: let the user pick another one */
+function showWrongPortDialog() {
+  openModal('#wrong-port', ['#wrong-port-again', '#wrong-port-use', '#wrong-port-cancel'], (button) => {
+    if (button === '#wrong-port-again') handleConnect({ choosePort: true });
+    if (button === '#wrong-port-use') handleConnect({ useSilent: true });
+  });
+}
+
+/** Port names and the tip for a shorter list only hold on Windows */
+function initPortHelp() {
+  const windows = /Windows/i.test(navigator.userAgent);
+  $$('[data-port-help]').forEach((el) => el.classList.toggle('hidden', (el.dataset.portHelp === 'windows') !== windows));
 }
 
 /**

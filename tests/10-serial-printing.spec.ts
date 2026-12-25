@@ -1,11 +1,11 @@
 import { test, expect, Page } from '@playwright/test';
 import { waitForAppReady, dismissInfoDialog } from './helpers/app';
 
-type Options = { serial?: boolean; failOpen?: boolean };
+type Options = { serial?: boolean; failOpen?: boolean; silentPorts?: number };
 
 /** Pretend to be a browser without Web Bluetooth and WebUSB, optionally with a serial printer */
-async function fakeBrowser(page: Page, { serial = true, failOpen = false }: Options = {}) {
-  await page.addInitScript(({ serial, failOpen }) => {
+async function fakeBrowser(page: Page, { serial = true, failOpen = false, silentPorts = 0 }: Options = {}) {
+  await page.addInitScript(({ serial, failOpen, silentPorts }) => {
     delete (Navigator.prototype as any).bluetooth;
     delete (Navigator.prototype as any).usb;
     delete (Navigator.prototype as any).serial;
@@ -24,7 +24,10 @@ async function fakeBrowser(page: Page, { serial = true, failOpen = false }: Opti
         port.readable = new ReadableStream({ start(c) { replies = c; } });
         port.writable = new WritableStream({
           write(chunk: Uint8Array) {
+            // Like the unused ports of Windows: opens, then never takes a byte
+            if (log.requests.length <= silentPorts) return new Promise(() => {});
             log.written.push(...chunk);
+            if (chunk[0] === 0x1f && chunk[2] === 0x08) replies.enqueue(new Uint8Array([0x1a, 0x04, 0x1a]));
             // Firmware query: answer with battery 26% (0x1A, same as a reply header),
             // paper and firmware in a single read
             if (chunk[0] === 0x1f && chunk[2] === 0x07) {
@@ -42,11 +45,12 @@ async function fakeBrowser(page: Page, { serial = true, failOpen = false }: Opti
         requestPort: async (options: any) => {
           if (!navigator.userActivation?.isActive) throw new DOMException('No user activation', 'SecurityError');
           log.requests.push(options);
+          (window as any).__hintDuringChoice = !document.querySelector('#port-hint')!.classList.contains('hidden');
           return port;
         },
       },
     });
-  }, { serial, failOpen });
+  }, { serial, failOpen, silentPorts });
 }
 
 async function open(page: Page) {
@@ -81,6 +85,7 @@ test.describe('Printing without Web Bluetooth', () => {
     expect(await page.evaluate(() => (window as any).__serial.requests)).toEqual(
       [/Linux/.test(await page.evaluate(() => navigator.userAgent)) ? {} : { filters: [{ bluetoothServiceClassId: 0x1101 }] }]);
     await expect(page.locator('#printer-info-summary')).toContainText('26%');
+    await expect.poll(() => written(page)).toContain('1f 11 09'); // the last status question
 
     await page.click('#print-btn');
     await expect(page.locator('.toast', { hasText: /Printed|first label is out/ })).toBeVisible({ timeout: 20_000 });
@@ -147,6 +152,47 @@ test.describe('Printing without Web Bluetooth', () => {
     expect(await page.evaluate(() => (window as any).__serial.opens)).toBe(2);
     await toast.locator('.toast-action').click();
     await expect(page.locator('#serial-guide')).toBeVisible();
+  });
+
+  test('notices a port without a printer, and lets you choose again', async ({ page }) => {
+    await fakeBrowser(page, { silentPorts: 1 });
+    await open(page);
+    await dismissInfoDialog(page);
+    await page.click('#connect-btn');
+    await page.click('#serial-guide-continue');
+    await expect(page.locator('#wrong-port')).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('#printer-info-btn')).toBeHidden();
+    await expect(page.locator('#printer-model-prompt')).toBeHidden();
+    await expect(page.locator('body')).toContainText("Couldn't find a printer on that port.");
+    await page.click('#wrong-port-again');
+    await page.click('#serial-guide-continue');
+    await expect(page.locator('#printer-model-prompt')).toBeVisible({ timeout: 10_000 });
+    expect(await page.evaluate(() => (window as any).__serial.requests.length)).toBe(2);
+  });
+
+  test('a port that does not answer can still be used', async ({ page }) => {
+    await fakeBrowser(page, { silentPorts: 1 });
+    await open(page);
+    await dismissInfoDialog(page);
+    await page.click('#connect-btn');
+    await page.click('#serial-guide-continue');
+    await page.click('#wrong-port-use', { timeout: 10_000 });
+    await expect(page.locator('#printer-model-prompt')).toBeVisible();
+    expect(await page.evaluate(() => (window as any).__serial.requests.length)).toBe(1);
+  });
+
+  test('points out the right port while the browser asks, every time', async ({ page }) => {
+    await fakeBrowser(page);
+    await open(page);
+    await dismissInfoDialog(page);
+    await connectD30(page);
+    await expect(page.locator('#printer-info-btn')).toBeVisible();
+    await page.reload({ waitUntil: 'networkidle' });
+    await waitForAppReady(page);
+    await page.click('#connect-btn');
+    await expect(page.locator('#printer-info-btn')).toBeVisible();
+    expect(await page.evaluate(() => (window as any).__hintDuringChoice)).toBe(true);
+    await expect(page.locator('#port-hint')).toBeHidden();
   });
 
   test('says so when the printer goes away, and disconnects cleanly', async ({ page }) => {

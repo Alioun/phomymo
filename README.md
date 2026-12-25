@@ -36,6 +36,10 @@ Firefox has no Web Bluetooth, but since version 151 it can use serial ports, and
 3. Choose the printer's port. On Windows, the D30 is listed as **JL_SPP**.
 4. Choose your printer model. Firefox can't read it from the printer.
 
+Firefox forgets the printer when the page is reloaded or closed, and then asks for the port again. As long as the tab stays open, Phomymo reconnects by itself when you print.
+
+Windows also lists unused ports called "Bluetooth Peripheral Device". Phomymo tells you when you've picked one of those. To remove them, open **Settings > Bluetooth & devices > Devices > More Bluetooth settings > COM Ports** and remove the ones marked **Incoming**, unless another program or device uses them.
+
 If the port doesn't connect, make sure the printer is awake and not connected to your phone. Shift+click **Connect** lists every serial port, not only Bluetooth ones. On Linux, a Bluetooth printer only gets a serial port after `rfcomm bind`.
 
 Safari, older Firefox versions and Firefox for Android can design and export labels but not print. For those, and for printers without a serial port, there is an optional [local helper](bridge/README.md).

@@ -302,7 +302,7 @@
     }
   </style>
   <noscript><style>body { opacity: 1; }</style></noscript>
-  <link rel="stylesheet" href="theme.css?v=5">
+  <link rel="stylesheet" href="theme.css?v=6">
 </head>
 <body class="app-body h-screen flex flex-col overflow-hidden">
 
@@ -1856,13 +1856,64 @@
           </li>
           <li class="flex items-start gap-3">
             <span class="w-6 h-6 rounded-full bg-gray-100 text-gray-700 text-xs font-semibold flex items-center justify-center flex-shrink-0" aria-hidden="true">3</span>
-            <p><strong class="text-gray-900">Choose the printer's port.</strong> On Windows, the D30 is listed as <span class="font-medium text-gray-900">JL_SPP</span>. If yours has another name, try the ports one at a time.</p>
+            <div class="min-w-0 flex-1">
+              <p data-port-help="windows"><strong class="text-gray-900">Choose the printer's port.</strong> The D30 is called <span class="font-medium text-gray-900">JL_SPP</span>. If yours has another name, try the others: Phomymo tells you when a port isn't a printer.</p>
+              <p data-port-help="other"><strong class="text-gray-900">Choose the printer's port.</strong> If you aren't sure which one it is, try them: Phomymo tells you when a port isn't a printer.</p>
+              <div class="port-list" data-port-help="windows" role="img" aria-label="Port list with JL_SPP marked as the printer">
+                <div class="port-list-row">Bluetooth Peripheral Device</div>
+                <div class="port-list-row is-printer"><span>JL_SPP</span><span>Your printer</span></div>
+                <div class="port-list-row">Bluetooth Peripheral Device</div>
+              </div>
+            </div>
           </li>
         </ol>
+        <details class="port-tip" data-port-help="windows">
+          <summary>Make the list shorter</summary>
+          <p>Entries called "Bluetooth Peripheral Device" are unused ports that Windows made itself. To remove them, open Windows <strong>Settings</strong>, <strong>Bluetooth &amp; devices</strong>, <strong>Devices</strong>, <strong>More Bluetooth settings</strong>, then the <strong>COM Ports</strong> tab. Remove the ones marked <strong>Incoming</strong>. Keep them if another program or device uses them.</p>
+        </details>
       </div>
       <div class="dialog-actions">
         <button id="serial-guide-cancel" class="btn btn-outline btn-lg">Cancel</button>
         <button id="serial-guide-continue" class="btn btn-primary btn-lg" autofocus>Choose port</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Shown while the browser's port list is open -->
+  <div id="port-hint" class="port-hint hidden" role="status">
+    <p class="section-title" data-port-help="windows">Choose JL_SPP in Firefox's list</p>
+    <p class="section-title" data-port-help="other">Choose your printer in Firefox's list</p>
+    <div class="port-list" data-port-help="windows" role="img" aria-label="Port list with JL_SPP marked as the printer">
+      <div class="port-list-row">Bluetooth Peripheral Device</div>
+      <div class="port-list-row is-printer"><span>JL_SPP</span><span>Your printer</span></div>
+      <div class="port-list-row">Bluetooth Peripheral Device</div>
+    </div>
+    <p class="port-hint-note">Firefox forgets the printer when this page is reloaded or closed. Keep the tab open, and it won't ask again.</p>
+  </div>
+
+  <!-- The chosen port isn't a printer -->
+  <div id="wrong-port" class="hidden fixed inset-0 bg-gray-900/60 flex items-center justify-center z-[70] p-4">
+    <div class="dialog bg-white w-[440px] max-w-full" role="dialog" aria-modal="true" aria-labelledby="wrong-port-title">
+      <div class="dialog-head">
+        <h2 id="wrong-port-title" class="dialog-title">No printer answered on that port</h2>
+      </div>
+      <div class="dialog-body">
+        <p class="text-gray-600" data-port-help="windows">Choose <span class="font-medium text-gray-900">JL_SPP</span> for a D30. If you did, make sure the printer is on and not connected to your phone.</p>
+        <p class="text-gray-600" data-port-help="other">Try another port. If it was the right one, make sure the printer is on and not connected to your phone.</p>
+        <div class="port-list" data-port-help="windows" role="img" aria-label="Port list with JL_SPP marked as the printer">
+          <div class="port-list-row">Bluetooth Peripheral Device</div>
+          <div class="port-list-row is-printer"><span>JL_SPP</span><span>Your printer</span></div>
+          <div class="port-list-row">Bluetooth Peripheral Device</div>
+        </div>
+        <details class="port-tip" data-port-help="windows">
+          <summary>Make the list shorter</summary>
+          <p>Entries called "Bluetooth Peripheral Device" are unused ports that Windows made itself. To remove them, open Windows <strong>Settings</strong>, <strong>Bluetooth &amp; devices</strong>, <strong>Devices</strong>, <strong>More Bluetooth settings</strong>, then the <strong>COM Ports</strong> tab. Remove the ones marked <strong>Incoming</strong>. Keep them if another program or device uses them.</p>
+        </details>
+      </div>
+      <div class="dialog-actions">
+        <button id="wrong-port-use" class="btn btn-ghost btn-lg mr-auto">Use it anyway</button>
+        <button id="wrong-port-cancel" class="btn btn-outline btn-lg">Cancel</button>
+        <button id="wrong-port-again" class="btn btn-primary btn-lg" autofocus>Choose again</button>
       </div>
     </div>
   </div>
@@ -2467,7 +2518,7 @@
     window.pdfjsLib = pdfjsModule;
   </script>
   <script type="module" src="ui.js?v=2"></script>
-  <script type="module" src="app.js?v=162"></script>
+  <script type="module" src="app.js?v=163"></script>
   <script>
     // Show body once styles are ready
     requestAnimationFrame(() => {

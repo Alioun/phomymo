@@ -613,6 +613,23 @@ html :is(.element-list-item, .layer-row, .expr-option, [id^="field-list-"] butto
 .screen-size-outline.is-strip { border-top: 0; mask-image: linear-gradient(transparent, #000 45%); }
 .screen-size-outline.is-ruler { border-top: 0; background: none; }
 
+/* What the browser's port list looks like, with the printer marked */
+.port-list { margin: 10px 0 4px; padding: 4px; border: 1px solid rgb(var(--c-gray-200)); border-radius: 8px; font-size: 12.5px; }
+.port-list.hidden { display: none; }
+.port-list-row { padding: 5px 10px; border-radius: 5px; color: rgb(var(--c-gray-500)); }
+.port-list-row.is-printer { display: flex; justify-content: space-between; gap: 12px; background: rgb(var(--c-blue-50)); color: rgb(var(--c-blue-700)); font-weight: 600; }
+.port-tip { margin-top: 12px; font-size: 12.5px; color: rgb(var(--c-gray-600)); }
+.port-tip summary { cursor: pointer; font-weight: 500; color: rgb(var(--c-gray-800)); }
+.port-tip p { margin-top: 6px; }
+/* Firefox opens its list at the top left, so this stays clear of it */
+.port-hint {
+  position: fixed; z-index: 80; right: 24px; top: 64px; width: min(340px, calc(100vw - 32px));
+  padding: 14px 16px; border: 1px solid rgb(var(--c-gray-200)); border-radius: var(--radius-lg);
+  background: rgb(var(--c-white)); box-shadow: var(--shadow-lg);
+}
+.port-hint.hidden { display: none; }
+.port-hint-note { margin-top: 8px; font-size: 12px; line-height: 1.45; color: rgb(var(--c-gray-600)); }
+
 /* Number with − and + (phone) */
 .mm-stepper { display: flex; height: 44px; border: 1px solid rgb(var(--c-gray-300)); border-bottom-color: rgb(var(--c-field-border)); border-radius: 8px; overflow: hidden; background: rgb(var(--c-gray-50)); }
 .mm-stepper button { width: 44px; flex-shrink: 0; font-size: 20px; line-height: 1; color: rgb(var(--c-gray-700)); }

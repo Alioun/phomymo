@@ -42,6 +42,10 @@ The interface has three main areas:
 3. Choose the printer's port (on Windows, the D30 is listed as **JL_SPP**)
 4. Choose your printer model
 
+Firefox forgets the printer when the page is reloaded or closed, and then asks for the port again. As long as the tab stays open, Phomymo reconnects by itself when you print.
+
+Windows also lists unused ports called "Bluetooth Peripheral Device". Phomymo tells you when you've picked one of those. To remove them, open **Settings > Bluetooth & devices > Devices > More Bluetooth settings > COM Ports** and remove the ones marked **Incoming**, unless another program or device uses them.
+
 You can also use **USB** for PM-241 shipping label printers by switching the connection type dropdown.
 
 ---

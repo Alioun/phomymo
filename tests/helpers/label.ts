@@ -66,8 +66,14 @@ export async function fakeSerial(page: Page) {
     const port: any = {
       getInfo: () => ({}),
       async open() {
-        port.readable = new ReadableStream({});
-        port.writable = new WritableStream({ write(chunk: Uint8Array) { for (const b of chunk) written.push(b); } });
+        let replies: ReadableStreamDefaultController<Uint8Array>;
+        port.readable = new ReadableStream({ start(c) { replies = c; } });
+        port.writable = new WritableStream({
+          write(chunk: Uint8Array) {
+            for (const b of chunk) written.push(b);
+            if (chunk.length === 3 && chunk[0] === 0x1f && chunk[2] === 0x08) replies.enqueue(new Uint8Array([0x1a, 0x04, 0x58]));
+          },
+        });
       },
       async close() {},
     };

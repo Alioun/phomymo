@@ -14,6 +14,10 @@ const SERIAL_PORT_PROFILE = 0x1101;
 const OPEN_ATTEMPTS = 2; // a sleeping printer often misses the first call
 const WRITE_TIMEOUT_MS = 10000;
 const FRAME_GAP_MS = 40;
+const CLOSE_TIMEOUT_MS = 1500;
+const BATTERY_QUERY = [0x1f, 0x11, 0x08];
+const ANSWER_ATTEMPTS = 4;
+const ANSWER_WAIT_MS = 800;
 
 // Status replies (1A, type, ...) that always carry exactly one value byte
 const FIXED_REPLIES = new Set([0x03, 0x04, 0x05, 0x06, 0x09, 0x0b, 0x0c, 0x0f, 0x17]);
@@ -53,10 +57,19 @@ export function splitReplies(bytes) {
 
 let sharedInstance = null;
 
+const waitAtMost = (promise, ms) => Promise.race([promise, new Promise((resolve) => { setTimeout(resolve, ms); })]);
+
+/** The chosen port opened, but nothing on it talks like a Phomemo printer */
+export class NoAnswerError extends Error {
+  name = 'NoAnswerError';
+}
+
 export class SerialTransport extends BLETransport {
   constructor() {
     super();
     this.port = null;
+    this._answered = new WeakSet(); // ports a printer has answered on
+    this._silent = null;            // the last port nothing answered on
     this._writer = null;
     this._reader = null;
     this._readLoop = null;
@@ -76,8 +89,8 @@ export class SerialTransport extends BLETransport {
   /** The port allowed on an earlier visit, when there is exactly one */
   static async knownPort() {
     const ports = await navigator.serial.getPorts();
-    const bluetooth = ports.filter((p) => p.getInfo().bluetoothServiceClassId !== undefined);
-    const usable = bluetooth.length ? bluetooth : ports;
+    const bluetooth = ports.filter((p) => p !== sharedInstance?._silent).filter((p) => p.getInfo().bluetoothServiceClassId !== undefined);
+    const usable = bluetooth.length ? bluetooth : ports.filter((p) => p !== sharedInstance?._silent);
     return usable.length === 1 ? usable[0] : null;
   }
 
@@ -85,20 +98,74 @@ export class SerialTransport extends BLETransport {
    * @param {Object} [options]
    * @param {boolean} [options.choosePort] - Show the browser's port list even if a port is already allowed
    * @param {boolean} [options.showAllDevices] - Also list ports that aren't Bluetooth
+   * @param {boolean} [options.useSilent] - Use the port nothing answered on after all
+   * @param {(open: boolean) => void} [options.onChooser] - Called around the browser's port list
    */
-  async connect({ choosePort = false, showAllDevices = false } = {}) {
+  async connect({ choosePort = false, showAllDevices = false, useSilent = false, onChooser } = {}) {
     if (this.isConnected()) return true;
+
+    if (useSilent && this._silent) {
+      const silent = this._silent;
+      this._silent = null;
+      this._answered.add(silent);
+      await this._open(silent);
+      return true;
+    }
 
     let port = choosePort || showAllDevices ? null : (this.port || await SerialTransport.knownPort());
     if (!port) {
       // Linux doesn't say which ports are Bluetooth, so don't filter there
       const filter = !showAllDevices && !/Linux/i.test(navigator.userAgent);
-      port = await navigator.serial.requestPort(
-        filter ? { filters: [{ bluetoothServiceClassId: SERIAL_PORT_PROFILE }] } : {});
+      onChooser?.(true);
+      try {
+        port = await navigator.serial.requestPort(
+          filter ? { filters: [{ bluetoothServiceClassId: SERIAL_PORT_PROFILE }] } : {});
+      } finally {
+        onChooser?.(false);
+      }
     }
 
     await this._open(port);
-    return true;
+    if (await this._printerAnswers()) {
+      this._answered.add(port);
+      this._silent = null;
+      return true;
+    }
+
+    // Windows also lists ports that lead nowhere. They open fine and swallow every label.
+    await this.disconnect();
+    if (this._answered.has(port)) {
+      throw new Error("Couldn't connect to the printer: it doesn't answer. Turn it off and on, then press Connect again.");
+    }
+    this._silent = port;
+    this.port = null;
+    throw new NoAnswerError("Couldn't find a printer on that port.");
+  }
+
+  /** Ask for the battery level, which every Phomemo printer answers and which prints nothing */
+  async _printerAnswers() {
+    const replies = this.notifyChar;
+    let answered = false;
+    let onAnswer;
+    const answer = new Promise((resolve) => {
+      onAnswer = () => {
+        if (replies.value.getUint8(0) !== 0x1a) return;
+        answered = true;
+        resolve();
+      };
+    });
+    replies.addEventListener('characteristicvaluechanged', onAnswer);
+    let sending = false;
+    for (let i = 0; i < ANSWER_ATTEMPTS && !answered && this.isConnected(); i++) {
+      // A port that leads nowhere may never finish the first write
+      if (!sending) {
+        sending = true;
+        this._writer.write(new Uint8Array(BATTERY_QUERY)).then(() => { sending = false; }, () => {});
+      }
+      await waitAtMost(answer, ANSWER_WAIT_MS);
+    }
+    replies.removeEventListener('characteristicvaluechanged', onAnswer);
+    return answered;
   }
 
   async _open(port) {
@@ -172,13 +239,13 @@ export class SerialTransport extends BLETransport {
     const { port, _reader: reader, _readLoop: readLoop } = this;
     if (!this.connected) return;
     this._release();
-    try {
+    const close = async () => {
       await reader?.cancel();
       await readLoop;
       await port.close();
-    } catch (e) {
-      console.warn('Closing the serial port failed:', e.message);
-    }
+    };
+    // Closing waits for unfinished writes, and those can hang on a dead port
+    await waitAtMost(close().catch((e) => console.warn('Closing the serial port failed:', e.message)), CLOSE_TIMEOUT_MS);
   }
 
   isConnected() {
